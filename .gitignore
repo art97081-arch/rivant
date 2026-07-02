@@ -1,0 +1,17 @@
+.next/
+.playwright-cli/
+node_modules/
+.env*
+!.env.example
+npm-debug.log*
+tsconfig.tsbuildinfo
+
+# Generated test and review artifacts
+output/playwright/
+playwright-report/
+test-results/
+blob-report/
+
+# System files
+.DS_Store
+Thumbs.db

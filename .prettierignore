@@ -1,0 +1,8 @@
+.agents
+.next
+node_modules
+out
+dist
+coverage
+package-lock.json
+skills-lock.json
