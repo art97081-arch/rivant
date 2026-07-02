@@ -2114,3 +2114,305 @@ textarea {
     font-size: 24px;
   }
 }
+
+@media (max-width: 640px) {
+  body {
+    background: #f3f5f8;
+    overflow-x: hidden;
+  }
+
+  .rivant-client-bg > div {
+    overflow-x: hidden;
+  }
+
+  .rivant-client-header {
+    padding: 14px 12px 12px;
+  }
+
+  .rivant-client-header-inner {
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .rivant-client-header-inner > a:first-child {
+    width: max-content;
+    max-width: 100%;
+    padding-left: 0;
+    font-size: 18px;
+    letter-spacing: 0.36em;
+  }
+
+  .rivant-client-actions {
+    order: 2;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .rivant-client-actions > a,
+  .rivant-client-actions > button {
+    min-height: 42px;
+  }
+
+  .rivant-client-actions > a[href="/account"] {
+    padding-right: 12px;
+  }
+
+  .rivant-client-nav {
+    order: 3;
+    grid-column: auto;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: 100%;
+    justify-content: stretch;
+    border-radius: 18px;
+  }
+
+  .rivant-client-nav a {
+    min-width: 0;
+    min-height: 40px;
+    padding-left: 13px;
+    padding-right: 13px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .preview-role-switch {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    border-radius: 18px;
+    padding: 6px;
+  }
+
+  .preview-role-switch > span {
+    flex-basis: 100%;
+    padding: 0 8px 2px;
+  }
+
+  .preview-role-switch button {
+    min-height: 32px;
+  }
+
+  .preview-demo-panel {
+    width: calc(100% - 24px) !important;
+    margin-left: auto;
+    margin-right: auto;
+    border-radius: 18px;
+    padding: 14px !important;
+  }
+
+  .preview-demo-panel > div {
+    gap: 12px;
+  }
+
+  .preview-demo-actions {
+    display: grid !important;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
+  .preview-demo-actions button {
+    width: 100%;
+    min-height: 40px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .rivant-client-bg main:not(.merchant-main) {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .rivant-client-bg main > .preview-demo-panel + * {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .merchant-shell {
+    display: block;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  .merchant-aside {
+    position: relative;
+    padding: 14px 12px 10px;
+  }
+
+  .merchant-brand {
+    width: max-content;
+    max-width: 100%;
+    padding-left: 0;
+  }
+
+  .merchant-logo-title {
+    font-size: 22px;
+  }
+
+  .merchant-logo-sub {
+    letter-spacing: 0.22em;
+  }
+
+  .merchant-aside nav {
+    margin-top: 14px;
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+
+  .merchant-aside nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .merchant-nav-item {
+    flex: 0 0 auto;
+    min-height: 40px;
+    border-radius: 999px;
+    padding: 9px 12px;
+  }
+
+  .merchant-nav-item.bg-brand-500\/12 {
+    border-left: 0;
+    border-radius: 999px;
+  }
+
+  .merchant-header {
+    position: relative;
+    top: auto;
+    padding: 12px;
+  }
+
+  .merchant-header-inner {
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .merchant-top-left,
+  .merchant-top-right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .merchant-code-pill {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .merchant-online-status,
+  .merchant-user-pill {
+    min-height: 34px;
+  }
+
+  .merchant-notification-dropdown {
+    left: 0;
+    right: auto;
+    width: min(330px, calc(100vw - 24px));
+  }
+
+  .merchant-notification-dropdown::before {
+    left: 22px;
+    right: auto;
+  }
+
+  .merchant-main,
+  .merchant-shell > .min-w-0 > .px-5 {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  .merchant-main {
+    padding-top: 14px;
+  }
+
+  .merchant-page-head,
+  .merchant-hero,
+  .merchant-deal-hero,
+  .merchant-panel {
+    border-radius: 16px;
+    padding: 16px;
+  }
+
+  .merchant-deal-hero h2,
+  .merchant-page-head h2,
+  .merchant-hero h2 {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .merchant-deal-hero .merchant-amounts {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .merchant-next-action {
+    gap: 14px;
+  }
+
+  .merchant-action-stack {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .merchant-action-stack button,
+  .merchant-support-actions button,
+  .merchant-link-button {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .merchant-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .merchant-table {
+    min-width: 720px;
+  }
+
+  .merchant-method-grid .merchant-details-grid,
+  .merchant-details-grid,
+  .merchant-profile-grid,
+  .merchant-four-grid,
+  .merchant-method-grid,
+  .merchant-metrics,
+  .merchant-metrics.reference {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .rivant-client-bg h1 {
+    overflow-wrap: anywhere;
+  }
+
+  .rivant-client-bg .rounded-\[30px\] {
+    border-radius: 22px;
+  }
+
+  .rivant-client-bg .text-3xl {
+    font-size: 1.65rem;
+    line-height: 1.12;
+  }
+
+  .rivant-client-bg .text-2xl {
+    font-size: 1.35rem;
+    line-height: 1.16;
+  }
+
+  .merchant-shell .text-sm,
+  .rivant-client-bg .text-sm {
+    overflow-wrap: anywhere;
+  }
+}

@@ -62,7 +62,7 @@ export default function DealPage() {
         <div className="relative flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-3xl font-black text-white">{deal.id}</h2>
+              <h2 className="break-all text-2xl font-black text-white sm:text-3xl">{deal.id}</h2>
               <StatusChip status={deal.status} />
             </div>
             <p className="mt-2 text-sm text-slate-300">

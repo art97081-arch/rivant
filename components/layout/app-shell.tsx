@@ -134,19 +134,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="rivant-client-bg relative min-h-screen text-slate-900">
         <div className="min-h-screen w-full max-w-none overflow-hidden bg-[#F3F5F8]">
-          <header className="relative z-30 border-b border-white/10 bg-[#0B111A] px-4 py-4 text-white sm:px-6 lg:px-8">
+          <header className="rivant-client-header relative z-30 border-b border-white/10 bg-[#0B111A] px-4 py-4 text-white sm:px-6 lg:px-8">
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
               <div className="absolute -right-20 -top-28 h-64 w-64 rounded-full bg-[#15BDEB]/16 blur-3xl" />
               <div className="absolute left-1/2 top-0 h-20 w-80 -translate-x-1/2 rounded-full bg-[#B6FF3B]/10 blur-3xl" />
             </div>
-            <div className="relative grid grid-cols-[1fr_auto] items-center gap-3 xl:grid-cols-[220px_1fr_220px]">
+            <div className="rivant-client-header-inner relative grid grid-cols-[1fr_auto] items-center gap-3 xl:grid-cols-[220px_1fr_220px]">
               <Link
                 href="/"
                 className="inline-flex items-center gap-3 pl-1 text-xl font-black tracking-[0.48em] text-white"
               >
                 RIVANT
               </Link>
-              <nav className="order-3 col-span-2 mx-auto flex w-full max-w-[720px] overflow-x-auto rounded-full border border-white/10 bg-white/5 p-1 shadow-[0_16px_38px_rgba(0,0,0,0.22)] backdrop-blur xl:order-none xl:col-span-1">
+              <nav className="rivant-client-nav order-3 col-span-2 mx-auto flex w-full max-w-[720px] overflow-x-auto rounded-full border border-white/10 bg-white/5 p-1 shadow-[0_16px_38px_rgba(0,0,0,0.22)] backdrop-blur xl:order-none xl:col-span-1">
                 {clientTabs.map((item) => {
                   const active =
                     item.href === "/"
@@ -171,7 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   );
                 })}
               </nav>
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="rivant-client-actions flex flex-wrap items-center justify-end gap-2">
                 <PreviewRoleSwitch
                   currentRole={authState.user?.role}
                   onRoleChange={login}
@@ -295,7 +295,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="min-w-0">
         <header className="merchant-header sticky top-0 z-20 border-b px-5 backdrop-blur-xl">
-          <div className="flex min-h-[68px] items-center justify-between gap-4">
+          <div className="merchant-header-inner flex min-h-[68px] items-center justify-between gap-4">
             <div className="merchant-top-left flex items-center gap-4">
               <h1 className="merchant-title text-sm font-black tracking-normal">
                 {zone === "merchant" ? "Мерчант" : titleForPath(pathname)}
@@ -471,7 +471,7 @@ function PreviewRoleSwitch({
   return (
     <div
       className={cn(
-        "flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-black",
+        "preview-role-switch flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-black",
         compact ? "border-white/12 bg-white/[0.08] text-white" : "border-[#dbe3ec] bg-white text-slate-700",
       )}
       aria-label="Режим просмотра"
@@ -579,8 +579,8 @@ function PreviewDemoPanel({
     ? "rounded-md border border-[#d7e0ea] bg-white px-3 py-2 text-xs font-black text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
     : "rounded-full border border-white/12 bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-45";
   const panelClass = merchantSurface
-    ? "rounded-xl border border-[#dbe3ec] bg-white p-3 text-slate-800 shadow-sm"
-    : "mx-auto mb-4 w-[min(1320px,calc(100%-32px))] rounded-2xl border border-white/10 bg-[#0B111A] p-3 text-white shadow-[0_18px_50px_rgba(15,23,42,0.18)]";
+    ? "preview-demo-panel rounded-xl border border-[#dbe3ec] bg-white p-3 text-slate-800 shadow-sm"
+    : "preview-demo-panel mx-auto mb-4 w-[min(1320px,calc(100%-32px))] rounded-2xl border border-white/10 bg-[#0B111A] p-3 text-white shadow-[0_18px_50px_rgba(15,23,42,0.18)]";
 
   return (
     <section className={cn(panelClass, compact && "mt-4")} aria-label="Провести тестовую сделку">
@@ -595,7 +595,7 @@ function PreviewDemoPanel({
             {dealId ? ` · сделка ${dealId}` : ""}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="preview-demo-actions flex flex-wrap gap-2">
           <button
             type="button"
             className={buttonClass}
