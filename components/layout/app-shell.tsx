@@ -84,7 +84,7 @@ function isNavItemActive(pathname: string, href: string) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { authState, login, logout } = useMockStore();
+  const { authState, login, logout, resetMockState } = useMockStore();
   const { theme, toggleTheme } = useTheme();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const zone = zoneForPath(pathname);
@@ -155,7 +155,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   );
                 })}
               </nav>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <PreviewRoleSwitch
+                  currentRole={authState.user?.role}
+                  onRoleChange={login}
+                  onReset={resetMockState}
+                  compact
+                />
                 {authState.isAuthenticated ? (
                   <>
                     <Link
@@ -272,6 +278,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="merchant-top-right flex items-center gap-4 text-xs font-bold">
               {zone === "merchant" ? (
+                <PreviewRoleSwitch currentRole={authState.user?.role} onRoleChange={login} onReset={resetMockState} />
+              ) : null}
+              {zone === "merchant" ? (
                 <span className="merchant-online-status inline-flex items-center gap-2 text-sm font-black">
                   <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
                   Online
@@ -380,18 +389,84 @@ function MockRoleGate({ role, onEnter }: { role: MockRole; onEnter: () => void }
         <div className="text-xs font-black uppercase tracking-[0.18em] text-brand-100">
           {isAdmin ? "Admin preview" : "Merchant preview"}
         </div>
-        <h1 className="mt-3 text-2xl font-black">{isAdmin ? "Внутренний доступ" : "Доступ мерчанта"}</h1>
+        <h1 className="mt-3 text-2xl font-black">{isAdmin ? "Внутренний доступ" : "Кабинет исполнителя"}</h1>
         <p className="mt-3 text-sm leading-6 text-slate-300">
-          Временный mock role gate для MVP-preview. Production RBAC и real auth здесь не реализованы.
+          {isAdmin
+            ? "Внутренний preview-доступ скрыт от основного режима просмотра."
+            : "Для просмотра кабинета исполнителя включите режим “Исполнитель”."}
         </p>
         <button
           type="button"
           onClick={onEnter}
           className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#15BDEB] px-4 py-2.5 text-sm font-black text-[#06111D] transition hover:bg-[#42d5f6]"
         >
-          Войти как {isAdmin ? "admin" : "merchant"}
+          {isAdmin ? "Войти как admin" : "Включить режим исполнителя"}
         </button>
       </section>
+    </div>
+  );
+}
+
+function PreviewRoleSwitch({
+  currentRole,
+  onRoleChange,
+  onReset,
+  compact = false,
+}: {
+  currentRole?: MockRole;
+  onRoleChange: (role: MockRole) => void;
+  onReset: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-black",
+        compact ? "border-white/12 bg-white/[0.08] text-white" : "border-[#dbe3ec] bg-white text-slate-700",
+      )}
+      aria-label="Режим просмотра"
+    >
+      <span className={compact ? "text-slate-300" : "hidden text-slate-500 xl:inline"}>
+        Демонстрационный режим
+      </span>
+      <button
+        type="button"
+        onClick={() => onRoleChange("client")}
+        className={cn(
+          "rounded-full px-2.5 py-1 transition",
+          currentRole === "client"
+            ? "bg-[#B6FF3B] text-[#07101D]"
+            : compact
+              ? "text-slate-200 hover:bg-white/10"
+              : "text-slate-500 hover:bg-slate-100",
+        )}
+      >
+        Клиент
+      </button>
+      <button
+        type="button"
+        onClick={() => onRoleChange("merchant")}
+        className={cn(
+          "rounded-full px-2.5 py-1 transition",
+          currentRole === "merchant"
+            ? "bg-[#15BDEB] text-[#06111D]"
+            : compact
+              ? "text-slate-200 hover:bg-white/10"
+              : "text-slate-500 hover:bg-slate-100",
+        )}
+      >
+        Исполнитель
+      </button>
+      <button
+        type="button"
+        onClick={onReset}
+        className={cn(
+          "rounded-full px-2.5 py-1 transition",
+          compact ? "text-slate-300 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100",
+        )}
+      >
+        Сбросить demo-данные
+      </button>
     </div>
   );
 }

@@ -36,8 +36,8 @@ export default function OrdersPage() {
     return deals.filter((deal) => !isActiveStatus(deal.status));
   }, [deals, tab]);
 
-  if (!authState.isAuthenticated) {
-    return <AuthGate message="Чтобы посмотреть свои сделки, войдите или создайте аккаунт." />;
+  if (authState.user?.role !== "client") {
+    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
   }
 
   return (

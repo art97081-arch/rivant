@@ -29,8 +29,8 @@ export default function DealPage() {
   const { deals, updateDealStatus, openDispute, cancelDeal, completeDeal, authState } = useMockStore();
   const deal = deals.find((item) => item.id === params.id);
 
-  if (!authState.isAuthenticated) {
-    return <AuthGate message="Чтобы открыть сделку, войдите или создайте аккаунт." />;
+  if (authState.user?.role !== "client") {
+    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
   }
 
   if (!deal) {

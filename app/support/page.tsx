@@ -18,8 +18,8 @@ export default function SupportPage() {
     },
   ]);
 
-  if (!authState.isAuthenticated) {
-    return <AuthGate message="Чтобы обратиться в поддержку, войдите или создайте аккаунт." />;
+  if (authState.user?.role !== "client") {
+    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
   }
 
   const createTicket = () => {

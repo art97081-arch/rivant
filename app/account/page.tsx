@@ -89,8 +89,8 @@ export default function AccountPage() {
     [deals],
   );
 
-  if (!authState.isAuthenticated) {
-    return <AuthGate message="Чтобы открыть кабинет, войдите или создайте аккаунт." />;
+  if (authState.user?.role !== "client") {
+    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
   }
 
   const addMethod = () => {

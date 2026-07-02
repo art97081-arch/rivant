@@ -14,6 +14,7 @@ import {
 } from "@/lib/mock-data";
 import { buildDealAuditEvent } from "@/lib/deal-audit";
 import { canTransitionDealStatus, type DealActor } from "@/lib/deal-status";
+import { getPreviewRole, makePreviewAuthState, setPreviewRole } from "@/lib/preview-role";
 import type {
   AdminNote,
   AuthState,
@@ -249,7 +250,10 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
       mockMerchantPaymentMethods,
     );
     const storedLastDealId = canUseStorage() ? window.localStorage.getItem(LAST_DEAL_KEY) : null;
-    const storedAuth = readJson<AuthState>(AUTH_KEY, { isAuthenticated: false });
+    const storedPreviewRole = getPreviewRole();
+    const storedAuth = storedPreviewRole
+      ? makePreviewAuthState(storedPreviewRole)
+      : readJson<AuthState>(AUTH_KEY, { isAuthenticated: false });
 
     setDeals(storedDeals);
     setTraders(storedTraders);
@@ -261,17 +265,12 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback<MockStore["login"]>((role = "client") => {
-    const next: AuthState = {
-      isAuthenticated: true,
-      user: {
-        id: role === "merchant" ? "trader_1" : role === "admin" ? "admin_preview" : "client_current",
-        name: role === "merchant" ? "Merchant Preview" : role === "admin" ? "Admin Preview" : "Client",
-        email: `${role}@rivant.local`,
-        role,
-      },
-    };
+    const next = makePreviewAuthState(role);
     setAuthState(next);
-    if (canUseStorage()) window.localStorage.setItem(AUTH_KEY, JSON.stringify(next));
+    if (canUseStorage()) {
+      setPreviewRole(role);
+      window.localStorage.setItem(AUTH_KEY, JSON.stringify(next));
+    }
   }, []);
 
   const logout = useCallback(() => {
@@ -582,15 +581,25 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const resetMockState = useCallback(() => {
+    const preservedRole = authState.user?.role ?? getPreviewRole() ?? "client";
+    const nextAuth = makePreviewAuthState(preservedRole);
     persist(normalizeDeals(mockDeals), mockTraders, mockDeals[0]?.id ?? null);
     setChatMessages(mockChatMessages);
     writeChatState(mockChatMessages);
-    setAuthState({ isAuthenticated: false });
-    if (canUseStorage()) window.localStorage.setItem(AUTH_KEY, JSON.stringify({ isAuthenticated: false }));
+    setAuthState(nextAuth);
+    if (canUseStorage()) {
+      setPreviewRole(preservedRole);
+      window.localStorage.setItem(AUTH_KEY, JSON.stringify(nextAuth));
+      window.localStorage.removeItem("rivant_client_payment_methods_v1");
+      window.localStorage.removeItem("rivant_client_reviews_v1");
+      window.localStorage.removeItem("rivant_dark_deals_v1");
+      window.localStorage.removeItem("rivant_dark_traders_v1");
+      window.localStorage.removeItem("rivant_dark_last_deal_id");
+    }
     setMerchantAds(mockMerchantAds);
     setMerchantPaymentMethods(mockMerchantPaymentMethods);
     writeMerchantState(mockMerchantAds, mockMerchantPaymentMethods);
-  }, [persist]);
+  }, [authState.user?.role, persist]);
 
   const updateMerchantAd = useCallback<MockStore["updateMerchantAd"]>(
     (adId, patch) => {

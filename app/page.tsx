@@ -81,7 +81,7 @@ export default function HomePage() {
   }, []);
 
   const startExchange = () => {
-    if (!authState.isAuthenticated) {
+    if (authState.user?.role !== "client") {
       setAuthOpen(true);
       return;
     }

@@ -13,7 +13,7 @@ type AuthModalProps = {
 
 export function AuthModal({
   open,
-  message = "Чтобы продолжить обмен, войдите или создайте аккаунт.",
+  message = "Для продолжения обмена включите режим “Клиент”.",
   onClose,
   onAuthenticated,
 }: AuthModalProps) {
@@ -22,7 +22,7 @@ export function AuthModal({
   if (!open) return null;
 
   const continueFlow = () => {
-    login();
+    login("client");
     onClose();
     onAuthenticated?.();
   };
@@ -33,7 +33,7 @@ export function AuthModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-xs font-black uppercase tracking-[0.16em] text-sky-600">Rivant</div>
-            <h2 className="mt-2 text-2xl font-black text-slate-950">Вход требуется</h2>
+            <h2 className="mt-2 text-2xl font-black text-slate-950">Режим просмотра</h2>
           </div>
           <button
             onClick={onClose}
@@ -45,9 +45,9 @@ export function AuthModal({
         </div>
         <p className="mt-4 text-sm leading-6 text-slate-600">{message}</p>
         <div className="mt-5 grid gap-2 sm:grid-cols-2">
-          <Button onClick={continueFlow}>Войти</Button>
+          <Button onClick={continueFlow}>Включить режим клиента</Button>
           <Button variant="secondary" onClick={continueFlow}>
-            Создать аккаунт
+            Продолжить preview
           </Button>
         </div>
       </div>
