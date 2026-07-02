@@ -29,9 +29,7 @@ import {
   rivantRate,
   serviceStatus,
 } from "@/lib/mock-data";
-import { useMockStore } from "@/lib/mock-store";
 import { formatRub } from "@/lib/utils";
-import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 
 const flowSteps = [
@@ -63,15 +61,12 @@ const feedStatusText = {
 
 export default function HomePage() {
   const router = useRouter();
-  const { createDeal, authState, login } = useMockStore();
   const [amount, setAmount] = useState("1000");
   const [methodId, setMethodId] = useState("sbp");
   const [network, setNetwork] = useState("TRC20");
   const [fixSecondsLeft, setFixSecondsLeft] = useState(rateLockTimer);
-  const [authOpen, setAuthOpen] = useState(false);
   const numericAmount = Number(amount) || 0;
   const rubAmount = Math.round(numericAmount * rivantRate);
-  const method = paymentMethods.find((item) => item.id === methodId) ?? paymentMethods[0]!;
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -79,19 +74,6 @@ export default function HomePage() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
-
-  const startExchange = () => {
-    if (authState.user?.role !== "client") {
-      login("client");
-    }
-    const deal = createDeal({ usdtAmount: numericAmount || 1000, paymentMethod: method });
-    router.push(`/deal/${deal.id}`);
-  };
-
-  const handleAuthenticated = () => {
-    const deal = createDeal({ usdtAmount: numericAmount || 1000, paymentMethod: method });
-    router.push(`/deal/${deal.id}`);
-  };
 
   return (
     <div>
@@ -135,7 +117,7 @@ export default function HomePage() {
               setNetwork={setNetwork}
               rubAmount={rubAmount}
               fixSecondsLeft={fixSecondsLeft}
-              onSubmit={startExchange}
+              usdtAmount={numericAmount || 1000}
             />
           </div>
           <div className="rivant-hero-fade pointer-events-none absolute inset-x-0 bottom-0 h-56" />
@@ -152,7 +134,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />
     </div>
   );
 }
@@ -206,7 +187,7 @@ function ExchangePanel({
   setNetwork,
   rubAmount,
   fixSecondsLeft,
-  onSubmit,
+  usdtAmount,
 }: {
   amount: string;
   setAmount: (value: string) => void;
@@ -216,8 +197,12 @@ function ExchangePanel({
   setNetwork: (value: string) => void;
   rubAmount: number;
   fixSecondsLeft: number;
-  onSubmit: () => void;
+  usdtAmount: number;
 }) {
+  const startExchangeHref = `/start-exchange?amount=${encodeURIComponent(String(usdtAmount))}&network=${encodeURIComponent(
+    network,
+  )}&method=${encodeURIComponent(methodId)}`;
+
   return (
     <div className="relative z-10 min-w-0 self-end rounded-[26px] border border-white/14 bg-[#0B1626]/95 p-4 shadow-2xl ring-1 ring-[#15BDEB]/10 sm:p-5 lg:-mb-14">
       <div className="flex items-start justify-between gap-4">
@@ -289,14 +274,20 @@ function ExchangePanel({
         <InfoNote icon={<LockKeyhole size={23} />} text={protectedFlowText} />
       </div>
 
-      <Button
-        className="relative mt-4 h-12 w-full justify-center rounded-xl text-base"
-        disabled={(Number(amount) || 0) <= 0}
-        onClick={onSubmit}
-      >
-        <span>Начать обмен</span>
-        <ArrowRight size={18} className="absolute right-4" />
-      </Button>
+      {(Number(amount) || 0) > 0 ? (
+        <a
+          href={startExchangeHref}
+          className="relative mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#15BDEB] px-4 py-2.5 text-base font-bold text-[#06111D] shadow-[0_14px_30px_rgba(21,189,235,0.28)] transition hover:bg-[#42d5f6]"
+        >
+          <span>Начать обмен</span>
+          <ArrowRight size={18} className="absolute right-4" />
+        </a>
+      ) : (
+        <span className="relative mt-4 inline-flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#15BDEB] px-4 py-2.5 text-base font-bold text-[#06111D] opacity-45 shadow-[0_14px_30px_rgba(21,189,235,0.28)]">
+          <span>Начать обмен</span>
+          <ArrowRight size={18} className="absolute right-4" />
+        </span>
+      )}
     </div>
   );
 }
