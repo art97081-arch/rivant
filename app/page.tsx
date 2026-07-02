@@ -63,7 +63,7 @@ const feedStatusText = {
 
 export default function HomePage() {
   const router = useRouter();
-  const { createDeal, authState } = useMockStore();
+  const { createDeal, authState, login } = useMockStore();
   const [amount, setAmount] = useState("1000");
   const [methodId, setMethodId] = useState("sbp");
   const [network, setNetwork] = useState("TRC20");
@@ -82,8 +82,7 @@ export default function HomePage() {
 
   const startExchange = () => {
     if (authState.user?.role !== "client") {
-      setAuthOpen(true);
-      return;
+      login("client");
     }
     const deal = createDeal({ usdtAmount: numericAmount || 1000, paymentMethod: method });
     router.push(`/deal/${deal.id}`);
