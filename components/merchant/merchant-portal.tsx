@@ -418,7 +418,7 @@ export function MerchantDealRoom({ id }: { id: string }) {
         <div className="merchant-amounts">
           <Amount label="RUB к выплате" value={formatRub(deal.rubAmount)} />
           <Amount label="USDT к получению" value={formatUsdt(deal.usdtAmount)} />
-          <Amount label="Удержание Rivant" value="backend value" />
+          <Amount label="Удержание Rivant" value="рассчитывается сервером" />
         </div>
       </div>
 
@@ -485,7 +485,7 @@ export function MerchantDealRoom({ id }: { id: string }) {
             </div>
             {proofJustUploaded || proofIsUploaded ? (
               <div className="merchant-proof">
-                <FileUp size={17} /> Чек загружен: mock-proof-{deal.id}.png
+                <FileUp size={17} /> Чек загружен: proof-{deal.id}.png
               </div>
             ) : null}
           </Panel>
@@ -950,7 +950,7 @@ export function MerchantSettingsView() {
             rows={[
               ["Уведомления", "включены"],
               ["Язык", "Русский"],
-              ["2FA", "mock enabled"],
+              ["2FA", "включена"],
               ["Сессии", "2 активные"],
               ["Авто-пауза при просрочках", "включена"],
               ["Авто-пауза при низком резерве", "включена"],

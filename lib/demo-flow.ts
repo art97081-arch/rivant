@@ -58,7 +58,7 @@ export function merchantMarkRubSent(dealId: string): DemoFlowTransition {
     dealId,
     status: "rub_sent",
     actor: "trader",
-    description: "Исполнитель отметил выплату RUB. Чек можно приложить как mock-подтверждение.",
+    description: "Исполнитель отметил выплату RUB. Чек можно приложить как подтверждение выплаты.",
   };
 }
 

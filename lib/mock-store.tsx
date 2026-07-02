@@ -573,7 +573,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
           {
             type: "usdt_received",
             title: "USDT получен Rivant",
-            description: "Rivant зафиксировал получение USDT в demo-flow и оставил заявку назначенной исполнителю.",
+            description: "Rivant зафиксировал получение USDT и оставил заявку назначенной исполнителю.",
             actor: "system",
           },
         ],
@@ -592,7 +592,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
         addDealEvent(dealId, {
           type: "executor_assigned",
           title: "Исполнитель назначен",
-          description: "Обезличенный исполнитель уже закреплен за demo-сделкой.",
+          description: "Обезличенный исполнитель уже закреплен за демонстрационной сделкой.",
           actor: "system",
         });
         return true;
@@ -625,7 +625,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
             {
               type: "merchant_accepted",
               title: "Реквизиты открыты исполнителю",
-              description: "Реквизиты клиента открыты исполнителю после принятия demo-заявки.",
+              description: "Реквизиты клиента открыты исполнителю после принятия демонстрационной заявки.",
               actor: "system",
             },
           ],
@@ -643,7 +643,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
           {
             type: "merchant_accepted",
             title: "Реквизиты открыты исполнителю",
-            description: "Реквизиты клиента открыты исполнителю после принятия demo-заявки.",
+            description: "Реквизиты клиента открыты исполнителю после принятия демонстрационной заявки.",
             actor: "system",
           },
         ],
@@ -722,7 +722,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
         actor: "trader",
         fromStatus: currentDeal.status,
         description: proofAllowed
-          ? "Исполнитель загрузил mock-чек выплаты."
+          ? "Исполнитель загрузил чек выплаты."
           : `Mock guard blocked proof upload in status ${currentDeal.status}.`,
       });
       appendChatMessages([

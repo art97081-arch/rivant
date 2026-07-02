@@ -74,7 +74,7 @@ export default function StartExchangePage() {
           <>
             <h1 className="text-xl font-black text-slate-950">Создаем заявку...</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600">
-              Подготавливаем demo-сделку и открываем Deal Room.
+              Подготавливаем демонстрационную сделку и открываем Deal Room.
             </p>
           </>
         )}
