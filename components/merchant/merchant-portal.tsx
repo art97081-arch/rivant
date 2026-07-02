@@ -35,7 +35,6 @@ import {
 } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/deals/status-chip";
-import { canTransitionDealStatus } from "@/lib/deal-status";
 import { DealChat } from "@/components/deals/deal-chat";
 import { EventLog } from "@/components/deals/event-log";
 
@@ -379,9 +378,9 @@ function filterMerchantWorkRows(merchantDeals: Deal[], tab: OrdersTab) {
 }
 
 export function MerchantDealRoom({ id }: { id: string }) {
-  const { merchantDeals, updateDealStatus, cancelDeal, markRubSent, openDispute, markSupportReview, markMerchantProofUploaded } =
+  const { merchantDeals, merchantAcceptDemoDeal, cancelDeal, markRubSent, openDispute, markSupportReview, markMerchantProofUploaded } =
     useMerchantData();
-  const [proofUploaded, setProofUploaded] = useState(false);
+  const [proofJustUploaded, setProofJustUploaded] = useState(false);
   const deal = merchantDeals.find((item) => item.id === id);
 
   if (!deal) {
@@ -394,9 +393,12 @@ export function MerchantDealRoom({ id }: { id: string }) {
     );
   }
 
-  const accepted = !["executor_assigned", "dispatching_executor"].includes(deal.status);
-  const canPay = canTransitionDealStatus(deal.status, "rub_sent", "trader");
-  const canUploadProof = ["usdt_received", "rub_payout_in_progress", "rub_sent"].includes(deal.status);
+  const canAccept = deal.status === "executor_assigned" || deal.status === "usdt_received";
+  const accepted = !["executor_assigned", "dispatching_executor", "usdt_received"].includes(deal.status);
+  const canPay = deal.status === "rub_payout_in_progress";
+  const proofIsUploaded = deal.events.some((event) => event.type === "merchant_uploaded_proof");
+  const canUploadProof = !proofIsUploaded && deal.status === "rub_sent";
+  const showDisabledPayment = !canPay && !["completed", "cancelled", "dispute_opened"].includes(deal.status);
 
   return (
     <MerchantSurface>
@@ -436,36 +438,37 @@ export function MerchantDealRoom({ id }: { id: string }) {
                 </p>
               </div>
               <div className="merchant-action-stack">
-                {deal.status === "executor_assigned" ? (
-                  <>
-                    <Button
-                      onClick={() =>
-                        updateDealStatus(
-                          deal.id,
-                          "executor_accepted",
-                          "trader",
-                          "Исполнитель принял заявку. Реквизиты клиента открыты для выплаты.",
-                        )
-                      }
-                    >
-                      Принять заявку
-                    </Button>
-                    <Button variant="danger" onClick={() => cancelDeal(deal.id, "trader")}>
-                      Отклонить
-                    </Button>
-                  </>
-                ) : null}
+                  {canAccept ? (
+                    <>
+                      <Button onClick={() => merchantAcceptDemoDeal(deal.id)}>
+                        Принять заявку
+                      </Button>
+                      {deal.status === "executor_assigned" ? (
+                        <Button variant="danger" onClick={() => cancelDeal(deal.id, "trader")}>
+                          Отклонить
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : null}
                 {canPay ? (
                   <Button variant="success" onClick={() => markRubSent(deal.id)}>
-                    Оплатил
+                    RUB отправлены
                   </Button>
+                ) : null}
+                {showDisabledPayment ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold leading-5 text-amber-700">
+                    <Button variant="secondary" disabled>
+                      RUB отправлены
+                    </Button>
+                    <div className="mt-2">Доступно после получения USDT и принятия заявки.</div>
+                  </div>
                 ) : null}
                 <Button
                   variant="secondary"
                   disabled={!canUploadProof}
                   onClick={() => {
                     if (!canUploadProof) return;
-                    setProofUploaded(true);
+                    setProofJustUploaded(true);
                     markMerchantProofUploaded(deal.id);
                   }}
                 >
@@ -480,7 +483,7 @@ export function MerchantDealRoom({ id }: { id: string }) {
                 </Button>
               </div>
             </div>
-            {proofUploaded || deal.status === "rub_sent" ? (
+            {proofJustUploaded || proofIsUploaded ? (
               <div className="merchant-proof">
                 <FileUp size={17} /> Чек загружен: mock-proof-{deal.id}.png
               </div>
@@ -1240,7 +1243,7 @@ function PriorityPanel() {
 }
 
 function MerchantDealTable({ rows, mode }: { rows: Deal[]; mode: "todo" | "requests" | "orders" }) {
-  const { updateDealStatus, cancelDeal, markRubSent, openDispute } = useMockStore();
+  const { merchantAcceptDemoDeal, cancelDeal, markRubSent, openDispute } = useMockStore();
   return (
     <div className="merchant-table-wrap">
       <table className="merchant-table">
@@ -1284,18 +1287,8 @@ function MerchantDealTable({ rows, mode }: { rows: Deal[]; mode: "todo" | "reque
               </td>
               <td>
                 <div className="merchant-row-actions">
-                  {deal.status === "executor_assigned" ? (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        updateDealStatus(
-                          deal.id,
-                          "executor_accepted",
-                          "trader",
-                          "Исполнитель принял заявку. Реквизиты клиента открыты.",
-                        )
-                      }
-                    >
+                  {deal.status === "executor_assigned" || deal.status === "usdt_received" ? (
+                    <Button size="sm" onClick={() => merchantAcceptDemoDeal(deal.id)}>
                       Принять
                     </Button>
                   ) : null}
@@ -1304,9 +1297,9 @@ function MerchantDealTable({ rows, mode }: { rows: Deal[]; mode: "todo" | "reque
                       Отклонить
                     </Button>
                   ) : null}
-                  {canTransitionDealStatus(deal.status, "rub_sent", "trader") ? (
+                  {deal.status === "rub_payout_in_progress" ? (
                     <Button size="sm" variant="success" onClick={() => markRubSent(deal.id)}>
-                      Оплатил
+                      RUB отправлены
                     </Button>
                   ) : null}
                   <LinkButton href={`/merchant/deals/${deal.id}`}>Открыть</LinkButton>
@@ -1696,7 +1689,8 @@ function bankForDeal(deal: Deal) {
 function merchantActionTitle(status: DealStatus) {
   if (status === "executor_assigned") return "Примите или отклоните назначение";
   if (status === "executor_accepted") return "Ожидайте USDT и готовьте выплату";
-  if (status === "usdt_received" || status === "rub_payout_in_progress") return "Выполните RUB-выплату";
+  if (status === "usdt_received") return "Примите заявку";
+  if (status === "rub_payout_in_progress") return "Выполните RUB-выплату";
   if (status === "rub_sent" || status === "waiting_client_confirmation") return "Ожидайте подтверждение клиента";
   if (status === "dispute_opened") return "Ответьте по спору";
   return statusLabels[status];

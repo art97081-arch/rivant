@@ -113,7 +113,7 @@ export const dealStatuses = [
     risk: false,
     allowedNext: {
       client: ["dispute_opened"],
-      trader: ["rub_payout_in_progress", "rub_sent", "support_review", "dispute_opened"],
+      trader: ["rub_payout_in_progress", "support_review", "dispute_opened"],
       admin: ["rub_payout_in_progress", "rub_sent", "cancelled", "support_review", "dispute_opened"],
       system: ["rub_payout_in_progress"],
     },

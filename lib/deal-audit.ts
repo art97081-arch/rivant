@@ -38,10 +38,10 @@ function eventTypeForAction(action: MockAuditAction, toStatus?: DealStatus): Dea
 }
 
 function titleForAction(action: MockAuditAction, toStatus?: DealStatus) {
-  if (action === "client_marked_usdt_sent") return "Клиент отметил отправку USDT";
+  if (action === "client_marked_usdt_sent") return "Клиент отметил перевод USDT";
   if (action === "merchant_accepted") return "Исполнитель принял заявку";
-  if (action === "merchant_marked_rub_sent") return "Исполнитель отметил RUB-выплату";
-  if (action === "merchant_uploaded_proof") return "Исполнитель загрузил чек";
+  if (action === "merchant_marked_rub_sent") return "Исполнитель отметил выплату RUB";
+  if (action === "merchant_uploaded_proof") return "Чек загружен";
   if (action === "dispute_opened") return "Открыт спор";
   if (action === "admin_changed_status") return "Admin manual override";
   if (action === "support_review_started") return "Начата проверка поддержки";

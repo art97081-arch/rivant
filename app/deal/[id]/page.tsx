@@ -26,7 +26,7 @@ import { AuthGate } from "@/components/auth/auth-gate";
 
 export default function DealPage() {
   const params = useParams<{ id: string }>();
-  const { deals, updateDealStatus, openDispute, cancelDeal, completeDeal, authState } = useMockStore();
+  const { deals, advanceClientSentUsdt, openDispute, cancelDeal, completeDeal, authState } = useMockStore();
   const deal = deals.find((item) => item.id === params.id);
 
   if (authState.user?.role !== "client") {
@@ -128,16 +128,9 @@ export default function DealPage() {
                 {canTransfer ? (
                   <>
                     <Button
-                      onClick={() =>
-                        updateDealStatus(
-                          deal.id,
-                          "usdt_received",
-                          "client",
-                          "USDT получены в защищенном маршруте Rivant.",
-                        )
-                      }
+                      onClick={() => advanceClientSentUsdt(deal.id)}
                     >
-                      Я перевел USDT
+                      Я отправил USDT
                     </Button>
                     <Button variant="secondary" onClick={() => cancelDeal(deal.id, "client")}>
                       Отменить сделку
@@ -315,9 +308,16 @@ function ActionState({ status }: { status: string }) {
       </p>
     );
   }
+  if (status === "completed") {
+    return (
+      <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-700">
+        Получение RUB подтверждено. Сделка закрыта, история действий сохранена в event log и чате.
+      </p>
+    );
+  }
   return (
     <p className="rounded-2xl border border-sky-200 bg-white p-4 text-sm leading-6 text-sky-700">
-      Переведите USDT в сети TRC20 на указанный адрес. После перевода нажмите «Я перевел USDT».
+      Переведите USDT в сети TRC20 на указанный адрес. После перевода нажмите «Я отправил USDT».
     </p>
   );
 }

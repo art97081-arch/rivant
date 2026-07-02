@@ -2,6 +2,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  advanceClientSentUsdt as buildClientSentUsdtStep,
+  assignDemoExecutor as buildAssignDemoExecutorStep,
+  clientConfirmRubReceived as buildClientConfirmStep,
+  createDemoDeal as buildDemoDealInput,
+  merchantAcceptDemoDeal as buildMerchantAcceptStep,
+  merchantMarkRubSent as buildMerchantRubSentStep,
+  resetDemoDealFlow as buildResetDemoDealFlow,
+} from "@/lib/demo-flow";
+import {
   mockDeals,
   mockAssignedExecutors,
   mockChatMessages,
@@ -70,6 +79,13 @@ type MockStore = {
   logout: () => void;
   setTraderOnline: (traderId: string, isOnline: boolean) => void;
   createDeal: (input: CreateDealInput) => Deal;
+  createDemoDeal: () => Deal;
+  advanceClientSentUsdt: (dealId: string) => boolean;
+  assignDemoExecutor: (dealId: string) => boolean;
+  merchantAcceptDemoDeal: (dealId: string) => boolean;
+  merchantMarkRubSent: (dealId: string) => boolean;
+  clientConfirmRubReceived: (dealId: string) => boolean;
+  resetDemoDealFlow: () => void;
   updateDealStatus: (dealId: string, status: DealStatus, actor?: DealActor, description?: string) => boolean;
   addDealEvent: (dealId: string, event: Omit<DealEvent, "id" | "dealId" | "createdAt">) => void;
   sendDealChatMessage: (dealId: string, traderName: string, text: string) => void;
@@ -380,13 +396,20 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
         rate: rivantRate,
         network: "TRC20",
         paymentMethod,
-        status: "executor_assigned",
+        status: "waiting_for_usdt",
         createdAt,
         updatedAt: createdAt,
         expiresAt: expiresInHours(3),
         riskFlags: usdtAmount * rivantRate >= 200000 ? ["large_amount"] : [],
         adminNotes: [],
         events: [
+          makeEvent(
+            dealId,
+            "status_changed",
+            "Ожидается перевод USDT",
+            "Сделка создана и ожидает перевод USDT в защищенный маршрут Rivant.",
+            "system",
+          ),
           makeEvent(
             dealId,
             "executor_assigned",
@@ -422,7 +445,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
       appendChatMessages([
         makeChatMessage(dealId, "system", "Rivant", "Заявка создана"),
         makeChatMessage(dealId, "system", "Rivant", "Курс Rivant зафиксирован"),
-        makeChatMessage(dealId, "system", "Rivant", "Исполнитель назначается автоматически"),
+        makeChatMessage(dealId, "system", "Rivant", "Ожидается перевод USDT в защищенный маршрут Rivant"),
         makeChatMessage(dealId, "system", "Rivant", `Исполнитель ${assignedExecutor.code} назначен`),
       ]);
       persist(nextDeals, traders, deal.id);
@@ -491,6 +514,173 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
     [appendChatMessages, deals, mutateDeal],
   );
 
+  const createDemoDeal = useCallback<MockStore["createDemoDeal"]>(() => createDeal(buildDemoDealInput()), [createDeal]);
+
+  const applyDemoTransition = useCallback(
+    (
+      dealId: string,
+      status: DealStatus,
+      actor: DealActor,
+      action: Parameters<typeof buildDealAuditEvent>[0]["action"],
+      description: string,
+      extraEvents: Array<Pick<DealEvent, "type" | "title" | "description" | "actor">> = [],
+      chatTexts: string[] = [],
+    ) => {
+      const currentDeal = deals.find((deal) => deal.id === dealId);
+      if (!currentDeal) return false;
+      if (currentDeal.status === status) return false;
+      if (!canTransitionDealStatus(currentDeal.status, status, actor)) {
+        return updateDealStatus(dealId, status, actor, description);
+      }
+
+      const auditEvent = buildDealAuditEvent({
+        dealId,
+        action,
+        actor,
+        fromStatus: currentDeal.status,
+        toStatus: status,
+        description,
+      });
+      appendChatMessages([description, ...chatTexts].map((text) => makeChatMessage(dealId, "system", "Rivant", text)));
+      mutateDeal(dealId, (deal) => ({
+        ...deal,
+        status,
+        updatedAt: nowIso(),
+        riskFlags: riskForStatus(status, deal.riskFlags),
+        events: [
+          makeAuditEvent(auditEvent),
+          ...extraEvents.map((event) =>
+            makeEvent(dealId, event.type, event.title, event.description, event.actor),
+          ),
+          ...deal.events,
+        ],
+      }));
+      return true;
+    },
+    [appendChatMessages, deals, mutateDeal, updateDealStatus],
+  );
+
+  const advanceClientSentUsdt = useCallback<MockStore["advanceClientSentUsdt"]>(
+    (dealId) => {
+      const step = buildClientSentUsdtStep(dealId);
+      return applyDemoTransition(
+        step.dealId,
+        step.status,
+        step.actor,
+        "client_marked_usdt_sent",
+        step.description,
+        [
+          {
+            type: "usdt_received",
+            title: "USDT получен Rivant",
+            description: "Rivant зафиксировал получение USDT в demo-flow и оставил заявку назначенной исполнителю.",
+            actor: "system",
+          },
+        ],
+        ["USDT получен Rivant", "Исполнитель назначен"],
+      );
+    },
+    [applyDemoTransition],
+  );
+
+  const assignDemoExecutor = useCallback<MockStore["assignDemoExecutor"]>(
+    (dealId) => {
+      const currentDeal = deals.find((deal) => deal.id === dealId);
+      if (!currentDeal) return false;
+      const step = buildAssignDemoExecutorStep(dealId);
+      if (currentDeal.status !== "waiting_for_usdt") {
+        addDealEvent(dealId, {
+          type: "executor_assigned",
+          title: "Исполнитель назначен",
+          description: "Обезличенный исполнитель уже закреплен за demo-сделкой.",
+          actor: "system",
+        });
+        return true;
+      }
+      return applyDemoTransition(
+        step.dealId,
+        step.status,
+        step.actor,
+        "status_changed",
+        step.description,
+        [],
+        ["Исполнитель назначен"],
+      );
+    },
+    [addDealEvent, applyDemoTransition, deals],
+  );
+
+  const merchantAcceptDemoDeal = useCallback<MockStore["merchantAcceptDemoDeal"]>(
+    (dealId) => {
+      const currentDeal = deals.find((deal) => deal.id === dealId);
+      if (!currentDeal) return false;
+      if (currentDeal.status === "executor_assigned") {
+        return applyDemoTransition(
+          dealId,
+          "executor_accepted",
+          "trader",
+          "merchant_accepted",
+          "Исполнитель принял заявку. Реквизиты клиента открыты исполнителю для RUB-выплаты.",
+          [
+            {
+              type: "merchant_accepted",
+              title: "Реквизиты открыты исполнителю",
+              description: "Реквизиты клиента открыты исполнителю после принятия demo-заявки.",
+              actor: "system",
+            },
+          ],
+          ["Реквизиты открыты исполнителю"],
+        );
+      }
+      const step = buildMerchantAcceptStep(dealId);
+      return applyDemoTransition(
+        step.dealId,
+        step.status,
+        step.actor,
+        "merchant_accepted",
+        step.description,
+        [
+          {
+            type: "merchant_accepted",
+            title: "Реквизиты открыты исполнителю",
+            description: "Реквизиты клиента открыты исполнителю после принятия demo-заявки.",
+            actor: "system",
+          },
+        ],
+        ["Исполнитель принял заявку", "Реквизиты открыты исполнителю"],
+      );
+    },
+    [applyDemoTransition, deals],
+  );
+
+  const merchantMarkRubSent = useCallback<MockStore["merchantMarkRubSent"]>(
+    (dealId) => {
+      const step = buildMerchantRubSentStep(dealId);
+      return applyDemoTransition(
+        step.dealId,
+        step.status,
+        step.actor,
+        "merchant_marked_rub_sent",
+        step.description,
+      );
+    },
+    [applyDemoTransition],
+  );
+
+  const clientConfirmRubReceived = useCallback<MockStore["clientConfirmRubReceived"]>(
+    (dealId) => {
+      const step = buildClientConfirmStep(dealId);
+      return applyDemoTransition(
+        step.dealId,
+        step.status,
+        step.actor,
+        "status_changed",
+        step.description,
+      );
+    },
+    [applyDemoTransition],
+  );
+
   const openDispute = useCallback<MockStore["openDispute"]>(
     (dealId, actor = "client") => updateDealStatus(dealId, "dispute_opened", actor, "Сделка передана на арбитраж Rivant."),
     [updateDealStatus],
@@ -502,13 +692,16 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const markRubSent = useCallback<MockStore["markRubSent"]>(
-    (dealId) => updateDealStatus(dealId, "rub_sent", "trader", "Исполнитель отметил отправку RUB клиенту."),
-    [updateDealStatus],
+    (dealId) => merchantMarkRubSent(dealId),
+    [merchantMarkRubSent],
   );
 
   const completeDeal = useCallback<MockStore["completeDeal"]>(
-    (dealId, actor = "client") => updateDealStatus(dealId, "completed", actor, "Клиент подтвердил получение RUB."),
-    [updateDealStatus],
+    (dealId, actor = "client") =>
+      actor === "client"
+        ? clientConfirmRubReceived(dealId)
+        : updateDealStatus(dealId, "completed", actor, "Сделка завершена."),
+    [clientConfirmRubReceived, updateDealStatus],
   );
 
   const markSupportReview = useCallback<MockStore["markSupportReview"]>(
@@ -520,7 +713,9 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
     (dealId) => {
       const currentDeal = deals.find((deal) => deal.id === dealId);
       if (!currentDeal) return;
-      const proofAllowed = ["usdt_received", "rub_payout_in_progress", "rub_sent"].includes(currentDeal.status);
+      const proofAllowed = currentDeal.status === "rub_sent";
+      const proofAlreadyUploaded = currentDeal.events.some((event) => event.type === "merchant_uploaded_proof");
+      if (proofAlreadyUploaded) return;
       const auditEvent = buildDealAuditEvent({
         dealId,
         action: proofAllowed ? "merchant_uploaded_proof" : "status_transition_blocked",
@@ -535,7 +730,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
           dealId,
           "system",
           "Rivant",
-          proofAllowed ? "Исполнитель загрузил чек выплаты." : "Загрузка чека недоступна на текущем статусе.",
+          proofAllowed ? "Чек загружен" : "Загрузка чека недоступна на текущем статусе.",
         ),
       ]);
       mutateDeal(dealId, (deal) => ({
@@ -581,6 +776,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const resetMockState = useCallback(() => {
+    buildResetDemoDealFlow();
     const preservedRole = authState.user?.role ?? getPreviewRole() ?? "client";
     const nextAuth = makePreviewAuthState(preservedRole);
     persist(normalizeDeals(mockDeals), mockTraders, mockDeals[0]?.id ?? null);
@@ -600,6 +796,10 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
     setMerchantPaymentMethods(mockMerchantPaymentMethods);
     writeMerchantState(mockMerchantAds, mockMerchantPaymentMethods);
   }, [authState.user?.role, persist]);
+
+  const resetDemoDealFlow = useCallback<MockStore["resetDemoDealFlow"]>(() => {
+    resetMockState();
+  }, [resetMockState]);
 
   const updateMerchantAd = useCallback<MockStore["updateMerchantAd"]>(
     (adId, patch) => {
@@ -695,6 +895,13 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
       logout,
       setTraderOnline,
       createDeal,
+      createDemoDeal,
+      advanceClientSentUsdt,
+      assignDemoExecutor,
+      merchantAcceptDemoDeal,
+      merchantMarkRubSent,
+      clientConfirmRubReceived,
+      resetDemoDealFlow,
       updateDealStatus,
       addDealEvent,
       sendDealChatMessage,
@@ -716,16 +923,22 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
     [
       addAdminNote,
       addDealEvent,
+      advanceClientSentUsdt,
+      assignDemoExecutor,
       authState,
       cancelDeal,
       completeDeal,
+      clientConfirmRubReceived,
       createDeal,
+      createDemoDeal,
       deals,
       chatMessages,
       lastDealId,
       login,
       logout,
       markSupportReview,
+      merchantAcceptDemoDeal,
+      merchantMarkRubSent,
       markRubSent,
       markMerchantProofUploaded,
       createMerchantAd,
@@ -735,6 +948,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
       merchantPaymentMethods,
       openDispute,
       resetMockState,
+      resetDemoDealFlow,
       setPrimaryMerchantPaymentMethod,
       setTraderOnline,
       sendDealChatMessage,

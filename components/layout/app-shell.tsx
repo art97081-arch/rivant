@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   BadgeCheck,
@@ -25,9 +25,10 @@ import {
   WalletCards,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { demoFlowInstruction } from "@/lib/demo-flow";
 import { useMockStore } from "@/lib/mock-store";
 import { useTheme } from "@/lib/theme";
-import type { MockRole } from "@/lib/types";
+import type { Deal, MockRole } from "@/lib/types";
 
 type NavItem = {
   href: string;
@@ -84,7 +85,22 @@ function isNavItemActive(pathname: string, href: string) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { authState, login, logout, resetMockState } = useMockStore();
+  const router = useRouter();
+  const {
+    authState,
+    deals,
+    lastDealId,
+    login,
+    logout,
+    createDemoDeal,
+    advanceClientSentUsdt,
+    merchantAcceptDemoDeal,
+    merchantMarkRubSent,
+    markMerchantProofUploaded,
+    clientConfirmRubReceived,
+    resetDemoDealFlow,
+    resetMockState,
+  } = useMockStore();
   const { theme, toggleTheme } = useTheme();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const zone = zoneForPath(pathname);
@@ -197,6 +213,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               pathname === "/" ? "max-w-none" : "max-w-[1320px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7",
             )}
           >
+            <PreviewDemoPanel
+              currentRole={authState.user?.role}
+              deals={deals}
+              lastDealId={lastDealId}
+              onRoleChange={login}
+              onCreateDeal={createDemoDeal}
+              onClientSentUsdt={advanceClientSentUsdt}
+              onMerchantAccept={merchantAcceptDemoDeal}
+              onMerchantRubSent={merchantMarkRubSent}
+              onMerchantProof={markMerchantProofUploaded}
+              onClientConfirm={clientConfirmRubReceived}
+              onReset={resetDemoDealFlow}
+              onNavigate={router.push}
+              compact={pathname === "/"}
+            />
             {children}
           </main>
         </div>
@@ -374,6 +405,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
+        {zone === "merchant" ? (
+          <div className="px-5 pt-5">
+            <PreviewDemoPanel
+              currentRole={authState.user?.role}
+              deals={deals}
+              lastDealId={lastDealId}
+              onRoleChange={login}
+              onCreateDeal={createDemoDeal}
+              onClientSentUsdt={advanceClientSentUsdt}
+              onMerchantAccept={merchantAcceptDemoDeal}
+              onMerchantRubSent={merchantMarkRubSent}
+              onMerchantProof={markMerchantProofUploaded}
+              onClientConfirm={clientConfirmRubReceived}
+              onReset={resetDemoDealFlow}
+              onNavigate={router.push}
+              merchantSurface
+            />
+          </div>
+        ) : null}
         <main className="merchant-main mx-auto w-full px-5 py-5">{children}</main>
       </div>
     </div>
@@ -468,5 +518,190 @@ function PreviewRoleSwitch({
         Сбросить demo-данные
       </button>
     </div>
+  );
+}
+
+function PreviewDemoPanel({
+  currentRole,
+  deals,
+  lastDealId,
+  onRoleChange,
+  onCreateDeal,
+  onClientSentUsdt,
+  onMerchantAccept,
+  onMerchantRubSent,
+  onMerchantProof,
+  onClientConfirm,
+  onReset,
+  onNavigate,
+  compact = false,
+  merchantSurface = false,
+}: {
+  currentRole?: MockRole;
+  deals: Pick<Deal, "id" | "status" | "events">[];
+  lastDealId: string | null;
+  onRoleChange: (role: MockRole) => void;
+  onCreateDeal: () => { id: string };
+  onClientSentUsdt: (dealId: string) => boolean;
+  onMerchantAccept: (dealId: string) => boolean;
+  onMerchantRubSent: (dealId: string) => boolean;
+  onMerchantProof: (dealId: string) => void;
+  onClientConfirm: (dealId: string) => boolean;
+  onReset: () => void;
+  onNavigate: (href: string) => void;
+  compact?: boolean;
+  merchantSurface?: boolean;
+}) {
+  const activeDeal = deals.find((deal) => deal.id === lastDealId) ?? deals[0] ?? null;
+  const dealId = activeDeal?.id ?? null;
+  const canClientSend = activeDeal
+    ? ["rate_locked", "waiting_for_usdt", "dispatching_executor", "executor_assigned", "executor_accepted"].includes(
+        activeDeal.status,
+      )
+    : false;
+  const canMerchantAccept = activeDeal
+    ? ["executor_assigned", "usdt_received"].includes(activeDeal.status)
+    : false;
+  const canMerchantPay = activeDeal ? activeDeal.status === "rub_payout_in_progress" : false;
+  const proofIsUploaded = activeDeal?.events.some((event) => event.type === "merchant_uploaded_proof") ?? false;
+  const canUploadProof = activeDeal ? !proofIsUploaded && activeDeal.status === "rub_sent" : false;
+  const canClientConfirm = activeDeal
+    ? ["rub_sent", "waiting_client_confirmation"].includes(activeDeal.status)
+    : false;
+
+  const openClientDeal = () => {
+    if (!dealId) return;
+    onRoleChange("client");
+    onNavigate(`/deal/${dealId}`);
+  };
+
+  const buttonClass = merchantSurface
+    ? "rounded-md border border-[#d7e0ea] bg-white px-3 py-2 text-xs font-black text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+    : "rounded-full border border-white/12 bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-45";
+  const panelClass = merchantSurface
+    ? "rounded-xl border border-[#dbe3ec] bg-white p-3 text-slate-800 shadow-sm"
+    : "mx-auto mb-4 w-[min(1320px,calc(100%-32px))] rounded-2xl border border-white/10 bg-[#0B111A] p-3 text-white shadow-[0_18px_50px_rgba(15,23,42,0.18)]";
+
+  return (
+    <section className={cn(panelClass, compact && "mt-4")} aria-label="Провести тестовую сделку">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="min-w-0">
+          <div className="text-sm font-black">Провести тестовую сделку</div>
+          <p className={cn("mt-1 text-xs leading-5", merchantSurface ? "text-slate-500" : "text-slate-300")}>
+            {demoFlowInstruction}
+          </p>
+          <p className={cn("mt-1 text-xs", merchantSurface ? "text-slate-400" : "text-slate-400")}>
+            Текущий режим: {currentRole === "merchant" ? "Исполнитель" : currentRole === "client" ? "Клиент" : "не выбран"}
+            {dealId ? ` · сделка ${dealId}` : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => {
+              onRoleChange("client");
+              const deal = onCreateDeal();
+              onNavigate(`/deal/${deal.id}`);
+            }}
+          >
+            1. Создать заявку
+          </button>
+          <button type="button" className={buttonClass} disabled={!dealId} onClick={openClientDeal}>
+            2. Открыть Deal Room клиента
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dealId || !canClientSend}
+            onClick={() => {
+              if (!dealId) return;
+              onRoleChange("client");
+              onClientSentUsdt(dealId);
+              onNavigate(`/deal/${dealId}`);
+            }}
+          >
+            3. Я отправил USDT
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dealId}
+            onClick={() => {
+              onRoleChange("merchant");
+              onNavigate("/merchant");
+            }}
+          >
+            4. Перейти как исполнитель
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dealId || !canMerchantAccept}
+            onClick={() => {
+              if (!dealId) return;
+              onRoleChange("merchant");
+              onMerchantAccept(dealId);
+              onNavigate(`/merchant/deals/${dealId}`);
+            }}
+          >
+            5. Принять заявку
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dealId || !canMerchantPay}
+            onClick={() => {
+              if (!dealId) return;
+              onRoleChange("merchant");
+              onMerchantRubSent(dealId);
+              onNavigate(`/merchant/deals/${dealId}`);
+            }}
+          >
+            6. Отметить RUB отправленными
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dealId || !canUploadProof}
+            onClick={() => {
+              if (!dealId) return;
+              onRoleChange("merchant");
+              onMerchantProof(dealId);
+              onNavigate(`/merchant/deals/${dealId}`);
+            }}
+          >
+            {proofIsUploaded ? "Чек загружен" : "Загрузить чек"}
+          </button>
+          <button type="button" className={buttonClass} disabled={!dealId} onClick={openClientDeal}>
+            7. Вернуться как клиент
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dealId || !canClientConfirm}
+            onClick={() => {
+              if (!dealId) return;
+              onRoleChange("client");
+              onClientConfirm(dealId);
+              onNavigate(`/deal/${dealId}`);
+            }}
+          >
+            8. Подтвердить получение
+          </button>
+          <button
+            type="button"
+            className={cn(buttonClass, merchantSurface ? "text-red-600" : "text-red-100")}
+            onClick={() => {
+              onReset();
+              onRoleChange("client");
+              onNavigate("/");
+            }}
+          >
+            Сбросить demo
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
