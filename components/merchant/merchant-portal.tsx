@@ -35,6 +35,7 @@ import {
 } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/deals/status-chip";
+import { canTransitionDealStatus } from "@/lib/deal-status";
 import { DealChat } from "@/components/deals/deal-chat";
 import { EventLog } from "@/components/deals/event-log";
 
@@ -378,7 +379,7 @@ function filterMerchantWorkRows(merchantDeals: Deal[], tab: OrdersTab) {
 }
 
 export function MerchantDealRoom({ id }: { id: string }) {
-  const { merchantDeals, updateDealStatus, cancelDeal, markRubSent, openDispute, markSupportReview } =
+  const { merchantDeals, updateDealStatus, cancelDeal, markRubSent, openDispute, markSupportReview, markMerchantProofUploaded } =
     useMerchantData();
   const [proofUploaded, setProofUploaded] = useState(false);
   const deal = merchantDeals.find((item) => item.id === id);
@@ -394,7 +395,8 @@ export function MerchantDealRoom({ id }: { id: string }) {
   }
 
   const accepted = !["executor_assigned", "dispatching_executor"].includes(deal.status);
-  const canPay = ["usdt_received", "rub_payout_in_progress", "executor_accepted"].includes(deal.status);
+  const canPay = canTransitionDealStatus(deal.status, "rub_sent", "trader");
+  const canUploadProof = ["usdt_received", "rub_payout_in_progress", "rub_sent"].includes(deal.status);
 
   return (
     <MerchantSurface>
@@ -458,7 +460,15 @@ export function MerchantDealRoom({ id }: { id: string }) {
                     Оплатил
                   </Button>
                 ) : null}
-                <Button variant="secondary" onClick={() => setProofUploaded(true)}>
+                <Button
+                  variant="secondary"
+                  disabled={!canUploadProof}
+                  onClick={() => {
+                    if (!canUploadProof) return;
+                    setProofUploaded(true);
+                    markMerchantProofUploaded(deal.id);
+                  }}
+                >
                   <Upload size={16} />
                   Загрузить чек
                 </Button>
@@ -504,6 +514,7 @@ export function MerchantDealRoom({ id }: { id: string }) {
                 label="Риск"
                 value={deal.riskFlags.length ? deal.riskFlags.map((flag) => riskLabels[flag]).join(", ") : "нет"}
               />
+              <Detail label="Следующий шаг" value={merchantActionTitle(deal.status)} />
               <Detail label="Event log" value="действия логируются" />
             </div>
           </Panel>
@@ -1293,7 +1304,7 @@ function MerchantDealTable({ rows, mode }: { rows: Deal[]; mode: "todo" | "reque
                       Отклонить
                     </Button>
                   ) : null}
-                  {["usdt_received", "rub_payout_in_progress"].includes(deal.status) ? (
+                  {canTransitionDealStatus(deal.status, "rub_sent", "trader") ? (
                     <Button size="sm" variant="success" onClick={() => markRubSent(deal.id)}>
                       Оплатил
                     </Button>

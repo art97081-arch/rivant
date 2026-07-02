@@ -5,6 +5,7 @@ import { AlertTriangle, Banknote, FileText, ShieldAlert, WalletCards } from "luc
 import type { Deal, DealStatus } from "@/lib/types";
 import { useMockStore } from "@/lib/mock-store";
 import { formatDate, formatRub, formatUsdt, getTrader, isActiveStatus, riskLabels, statusLabels } from "@/lib/utils";
+import { getStatusOptionsForActor } from "@/lib/deal-status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -21,8 +22,6 @@ const filters: { key: Filter; label: string }[] = [
   { key: "cancelled", label: "Отмененные" },
   { key: "support_review", label: "Проверка поддержки" },
 ];
-
-const allStatuses = Object.keys(statusLabels) as DealStatus[];
 
 export default function AdminPage() {
   const { deals, traders, updateDealStatus, openDispute, completeDeal, cancelDeal, addAdminNote, markSupportReview } =
@@ -230,6 +229,8 @@ function DetailPanel({
   cancelDeal: (id: string, actor?: "client" | "trader" | "admin" | "system") => void;
   markSupportReview: (id: string) => void;
 }) {
+  const allowedAdminStatuses = getStatusOptionsForActor(deal.status, "admin");
+
   return (
     <Card className="p-5">
       <div className="flex items-start justify-between gap-3">
@@ -256,12 +257,12 @@ function DetailPanel({
               deal.id,
               event.target.value as DealStatus,
               "admin",
-              "Администратор вручную изменил статус сделки.",
+              "Admin manual override: статус изменен в mock admin console.",
             )
           }
           className="mt-2 h-11 w-full rounded-xl border border-line bg-[#08111f] px-3 text-sm font-bold text-white"
         >
-          {allStatuses.map((status) => (
+          {allowedAdminStatuses.map((status) => (
             <option key={status} value={status}>
               {statusLabels[status]}
             </option>

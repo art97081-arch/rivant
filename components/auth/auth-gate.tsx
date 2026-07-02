@@ -13,8 +13,8 @@ export function AuthGate({ message }: { message: string }) {
         <h2 className="mt-3 text-3xl font-black text-slate-950">Вход требуется</h2>
         <p className="mt-3 text-sm leading-6 text-slate-600">{message}</p>
         <div className="mt-6 grid gap-2 sm:grid-cols-2">
-          <Button onClick={login}>Войти</Button>
-          <Button variant="secondary" onClick={login}>
+          <Button onClick={() => login()}>Войти</Button>
+          <Button variant="secondary" onClick={() => login()}>
             Создать аккаунт
           </Button>
         </div>

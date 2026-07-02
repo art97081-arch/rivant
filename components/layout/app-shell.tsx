@@ -27,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useMockStore } from "@/lib/mock-store";
 import { useTheme } from "@/lib/theme";
+import type { MockRole } from "@/lib/types";
 
 type NavItem = {
   href: string;
@@ -106,6 +107,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
   const adminNav: NavItem[] = [{ href: "/admin", label: "Управление", icon: ShieldAlert }];
   const navItems = zone === "merchant" ? merchantNav : zone === "admin" ? adminNav : [];
+  const requiredMockRole: MockRole | null = zone === "merchant" ? "merchant" : zone === "admin" ? "admin" : null;
+
+  // Temporary mock role gate for preview only. This is not production auth or a security boundary.
+  if (requiredMockRole && authState.user?.role !== requiredMockRole) {
+    return <MockRoleGate role={requiredMockRole} onEnter={() => login(requiredMockRole)} />;
+  }
 
   if (zone === "client") {
     return (
@@ -169,7 +176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </>
                 ) : (
                   <button
-                    onClick={login}
+                    onClick={() => login()}
                     className="rounded-full bg-white px-4 py-2 text-sm font-bold text-[#0B111A] shadow-[0_12px_28px_rgba(255,255,255,0.12)] transition hover:bg-[#B6FF3B]"
                   >
                     Войти
@@ -360,6 +367,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="merchant-main mx-auto w-full px-5 py-5">{children}</main>
       </div>
+    </div>
+  );
+}
+
+function MockRoleGate({ role, onEnter }: { role: MockRole; onEnter: () => void }) {
+  const isAdmin = role === "admin";
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#03070d] px-4 text-white">
+      <section className="w-full max-w-md rounded-2xl border border-white/10 bg-white/[0.045] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.32)]">
+        <div className="text-xs font-black uppercase tracking-[0.18em] text-brand-100">
+          {isAdmin ? "Admin preview" : "Merchant preview"}
+        </div>
+        <h1 className="mt-3 text-2xl font-black">{isAdmin ? "Внутренний доступ" : "Доступ мерчанта"}</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-300">
+          Временный mock role gate для MVP-preview. Production RBAC и real auth здесь не реализованы.
+        </p>
+        <button
+          type="button"
+          onClick={onEnter}
+          className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#15BDEB] px-4 py-2.5 text-sm font-black text-[#06111D] transition hover:bg-[#42d5f6]"
+        >
+          Войти как {isAdmin ? "admin" : "merchant"}
+        </button>
+      </section>
     </div>
   );
 }

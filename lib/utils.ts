@@ -2,6 +2,9 @@ import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import type { DealStatus, RiskFlag, Trader } from "@/lib/types";
 import { mockTraders } from "@/lib/mock-data";
+import { isActiveDealStatus, isRiskStatusCode } from "@/lib/deal-status";
+
+export { statusLabels } from "@/lib/deal-status";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -43,23 +46,6 @@ export function getTrader(traderId: string, traders: Trader[] = mockTraders): Tr
   return traders.find((trader) => trader.id === traderId) ?? traders[0] ?? mockTraders[0]!;
 }
 
-export const statusLabels: Record<DealStatus, string> = {
-  rate_locked: "Курс зафиксирован",
-  waiting_for_usdt: "Ожидается USDT",
-  usdt_received: "USDT получены",
-  dispatching_executor: "Назначаем исполнителя",
-  executor_assigned: "Исполнитель назначен",
-  executor_accepted: "Исполнитель принял",
-  rub_payout_in_progress: "RUB в выплате",
-  rub_sent: "RUB отправлены",
-  waiting_client_confirmation: "Ожидается подтверждение",
-  completed: "Сделка завершена",
-  dispute_opened: "Открыт спор",
-  support_review: "Проверка поддержки",
-  cancelled: "Сделка отменена",
-  expired: "Заявка истекла",
-};
-
 export const riskLabels: Record<RiskFlag, string> = {
   sla_overdue: "Просрочен SLA",
   large_amount: "Крупная сумма",
@@ -69,11 +55,11 @@ export const riskLabels: Record<RiskFlag, string> = {
 };
 
 export function isActiveStatus(status: DealStatus) {
-  return !["completed", "cancelled", "dispute_opened", "expired"].includes(status);
+  return isActiveDealStatus(status);
 }
 
 export function isRiskStatus(status: DealStatus) {
-  return ["dispute_opened", "support_review"].includes(status);
+  return isRiskStatusCode(status);
 }
 
 export function minutesLeft(expiresAt: string) {

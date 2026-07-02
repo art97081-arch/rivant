@@ -2,10 +2,9 @@
 
 import type { Deal, DealStatus } from "@/lib/types";
 import { formatDate, formatRub, formatUsdt, getTrader, statusLabels } from "@/lib/utils";
+import { getStatusOptionsForActor } from "@/lib/deal-status";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/deals/status-chip";
-
-const statuses = Object.keys(statusLabels) as DealStatus[];
 
 export function DealTable({
   deals,
@@ -34,7 +33,10 @@ export function DealTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
-          {deals.map((deal) => (
+          {deals.map((deal) => {
+            const allowedAdminStatuses = getStatusOptionsForActor(deal.status, "admin");
+
+            return (
             <tr key={deal.id}>
               <td className="px-4 py-4 font-black text-white">{deal.id}</td>
               <td className="px-4 py-4 text-slate-200">{deal.clientName}</td>
@@ -53,7 +55,7 @@ export function DealTable({
                   value={deal.status}
                   onChange={(event) => onStatusChange(deal.id, event.target.value as DealStatus)}
                 >
-                  {statuses.map((status) => (
+                  {allowedAdminStatuses.map((status) => (
                     <option key={status} value={status}>
                       {statusLabels[status]}
                     </option>
@@ -72,7 +74,8 @@ export function DealTable({
                 </div>
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>

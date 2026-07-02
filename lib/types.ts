@@ -20,12 +20,15 @@ export type PaymentMethod = {
   type: "bank" | "sbp" | "card";
 };
 
+export type MockRole = "client" | "merchant" | "admin";
+
 export type AuthState = {
   isAuthenticated: boolean;
   user?: {
     id: string;
     name: string;
     email?: string;
+    role?: MockRole;
   };
 };
 
@@ -45,8 +48,15 @@ export type DealEvent = {
     | "rub_sent"
     | "client_confirmation_requested"
     | "status_changed"
+    | "status_transition_blocked"
     | "dispute_opened"
     | "admin_note_added"
+    | "admin_status_changed"
+    | "client_marked_usdt_sent"
+    | "merchant_accepted"
+    | "merchant_marked_rub_sent"
+    | "merchant_uploaded_proof"
+    | "support_review_started"
     | "deal_completed"
     | "deal_cancelled";
   title: string;

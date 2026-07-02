@@ -51,6 +51,13 @@ function humanTitle(event: DealEvent) {
   if (event.type === "deal_completed") return "Сделка завершена";
   if (event.type === "dispute_opened") return "Открыт спор";
   if (event.type === "deal_cancelled") return "Сделка отменена";
+  if (event.type === "client_marked_usdt_sent") return "Клиент отметил USDT";
+  if (event.type === "merchant_accepted") return "Исполнитель принял заявку";
+  if (event.type === "merchant_marked_rub_sent") return "Исполнитель отправил RUB";
+  if (event.type === "merchant_uploaded_proof") return "Чек загружен";
+  if (event.type === "admin_status_changed") return "Admin manual override";
+  if (event.type === "support_review_started") return "Проверка поддержки";
+  if (event.type === "status_transition_blocked") return "Переход заблокирован";
   if (event.type === "status_changed" && event.description.includes("RUB")) return "Статус выплаты обновлен";
   if (event.type === "status_changed" && event.description.includes("получение RUB")) return "Сделка завершена";
   if (event.type === "status_changed" && event.description.includes("USDT")) return "USDT получены";
