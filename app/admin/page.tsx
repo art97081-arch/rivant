@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Banknote, FileText, ShieldAlert, WalletCards } from "lucide-react";
 import type { Deal, DealStatus } from "@/lib/types";
+import { mockAssignedExecutors, paymentMethods } from "@/lib/mock-data";
 import { useMockStore } from "@/lib/mock-store";
 import { formatDate, formatRub, formatUsdt, getTrader, isActiveStatus, riskLabels, statusLabels } from "@/lib/utils";
 import { getStatusOptionsForActor } from "@/lib/deal-status";
@@ -13,6 +14,24 @@ import { StatusChip } from "@/components/deals/status-chip";
 import { EventLog } from "@/components/deals/event-log";
 
 type Filter = "all" | "active" | "completed" | "disputes" | "cancelled" | "support_review";
+type DataSource = "db" | "mock";
+
+const APP_MODE = process.env.NEXT_PUBLIC_APP_MODE ?? "mock";
+
+type AdminApiDeal = {
+  id: string;
+  clientId: string;
+  merchantId: string | null;
+  status: DealStatus;
+  usdtAmount: number;
+  rubAmount: number;
+  rate: number;
+  paymentMethodId: string | null;
+  network: Deal["network"];
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string | null;
+};
 
 const filters: { key: Filter; label: string }[] = [
   { key: "all", label: "Все" },
@@ -23,31 +42,114 @@ const filters: { key: Filter; label: string }[] = [
   { key: "support_review", label: "Проверка поддержки" },
 ];
 
+function shortId(id: string | null) {
+  if (!id) return "Не назначен";
+  return id.length > 12 ? `${id.slice(0, 8)}...${id.slice(-4)}` : id;
+}
+
+function mapAdminApiDeal(apiDeal: AdminApiDeal): Deal {
+  const paymentMethod =
+    paymentMethods.find((item) => item.id === apiDeal.paymentMethodId) ??
+    paymentMethods.find((item) => item.type === "sbp") ??
+    paymentMethods[0]!;
+  const createdAt = apiDeal.createdAt;
+
+  return {
+    id: apiDeal.id,
+    clientId: apiDeal.clientId,
+    clientName: shortId(apiDeal.clientId),
+    traderId: apiDeal.merchantId ?? "backend_pending",
+    assignedExecutor: mockAssignedExecutors[0]!,
+    direction: "USDT_RUB",
+    usdtAmount: apiDeal.usdtAmount,
+    rubAmount: apiDeal.rubAmount,
+    rate: apiDeal.rate,
+    network: apiDeal.network,
+    paymentMethod,
+    status: apiDeal.status,
+    createdAt,
+    updatedAt: apiDeal.updatedAt,
+    expiresAt: apiDeal.expiresAt ?? new Date(new Date(createdAt).getTime() + 3 * 60 * 60 * 1000).toISOString(),
+    events: [],
+    riskFlags: [],
+    adminNotes: [],
+  };
+}
+
 export default function AdminPage() {
-  const { deals, traders, updateDealStatus, openDispute, completeDeal, cancelDeal, addAdminNote, markSupportReview } =
-    useMockStore();
+  const { deals, traders, updateDealStatus, addAdminNote } = useMockStore();
+  const [dbDeals, setDbDeals] = useState<Deal[] | null>(null);
+  const [dataSource, setDataSource] = useState<DataSource>("mock");
+  const [backendLoading, setBackendLoading] = useState(true);
+  const [backendBusy, setBackendBusy] = useState(false);
+  const [backendMessage, setBackendMessage] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState(deals[0]?.id ?? "");
   const [note, setNote] = useState("");
+  const [merchantId, setMerchantId] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
 
-  const selectedDeal = deals.find((deal) => deal.id === selectedId) ?? deals[0];
-  const riskDeals = deals.filter(
+  const loadDbDeals = useCallback(async () => {
+    setBackendLoading(true);
+    try {
+      const response = await fetch("/api/admin/deals");
+      const payload = (await response.json().catch(() => ({}))) as { deals?: AdminApiDeal[]; error?: string };
+
+      if (!response.ok || !payload.deals) {
+        throw new Error(payload.error ?? `Admin deals API failed with status ${response.status}`);
+      }
+
+      const nextDeals = payload.deals.map(mapAdminApiDeal);
+      setDbDeals(nextDeals);
+      setDataSource("db");
+      setBackendMessage("");
+      setSelectedId((current) => (nextDeals.some((deal) => deal.id === current) ? current : nextDeals[0]?.id ?? ""));
+    } catch (caughtError) {
+      console.warn("[Rivant admin] backend deals unavailable", caughtError);
+      setDbDeals(null);
+      setDataSource("mock");
+      setBackendMessage(
+        APP_MODE === "mock"
+          ? "DB admin API недоступен локально, используется mock fallback."
+          : "DB admin API недоступен.",
+      );
+    } finally {
+      setBackendLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDbDeals();
+  }, [loadDbDeals]);
+
+  const activeDeals = dataSource === "db" && dbDeals ? dbDeals : deals;
+
+  useEffect(() => {
+    if (activeDeals.length === 0) {
+      setSelectedId("");
+      return;
+    }
+    setSelectedId((current) => (activeDeals.some((deal) => deal.id === current) ? current : activeDeals[0]!.id));
+  }, [activeDeals]);
+
+  const selectedDeal = activeDeals.find((deal) => deal.id === selectedId) ?? activeDeals[0];
+  const riskDeals = activeDeals.filter(
     (deal) => deal.riskFlags.length > 0 || deal.status === "dispute_opened" || deal.status === "support_review",
   );
 
   const stats = useMemo(
     () => ({
-      total: deals.length,
-      active: deals.filter((deal) => isActiveStatus(deal.status)).length,
-      completed: deals.filter((deal) => deal.status === "completed").length,
-      disputes: deals.filter((deal) => deal.status === "dispute_opened").length,
-      usdt: deals.reduce((sum, deal) => sum + deal.usdtAmount, 0),
-      rub: deals.reduce((sum, deal) => sum + deal.rubAmount, 0),
+      total: activeDeals.length,
+      active: activeDeals.filter((deal) => isActiveStatus(deal.status)).length,
+      completed: activeDeals.filter((deal) => deal.status === "completed").length,
+      disputes: activeDeals.filter((deal) => deal.status === "dispute_opened").length,
+      usdt: activeDeals.reduce((sum, deal) => sum + deal.usdtAmount, 0),
+      rub: activeDeals.reduce((sum, deal) => sum + deal.rubAmount, 0),
     }),
-    [deals],
+    [activeDeals],
   );
 
-  const filteredDeals = deals.filter((deal) => {
+  const filteredDeals = activeDeals.filter((deal) => {
     if (filter === "active") return isActiveStatus(deal.status);
     if (filter === "completed") return deal.status === "completed";
     if (filter === "disputes") return deal.status === "dispute_opened";
@@ -62,8 +164,77 @@ export default function AdminPage() {
     setNote("");
   };
 
+  const updateAdminStatus = async (dealId: string, status: DealStatus, description?: string) => {
+    if (dataSource !== "db") {
+      updateDealStatus(dealId, status, "admin", description);
+      return;
+    }
+
+    setBackendBusy(true);
+    try {
+      const response = await fetch(`/api/admin/deals/${encodeURIComponent(dealId)}/status`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status, note: description }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? `Admin status API failed with status ${response.status}`);
+      await loadDbDeals();
+    } catch (caughtError) {
+      console.error("[Rivant admin] failed to update DB deal status", caughtError);
+      setBackendMessage(caughtError instanceof Error ? caughtError.message : "Не удалось изменить DB-статус.");
+    } finally {
+      setBackendBusy(false);
+    }
+  };
+
+  const assignMerchant = async (dealId: string) => {
+    if (dataSource !== "db") return;
+
+    setBackendBusy(true);
+    try {
+      const response = await fetch(`/api/admin/deals/${encodeURIComponent(dealId)}/assign`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          merchantId: merchantId.trim(),
+          paymentMethodId: paymentMethodId.trim() || undefined,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? `Admin assign API failed with status ${response.status}`);
+      setMerchantId("");
+      setPaymentMethodId("");
+      await loadDbDeals();
+    } catch (caughtError) {
+      console.error("[Rivant admin] failed to assign DB merchant", caughtError);
+      setBackendMessage(caughtError instanceof Error ? caughtError.message : "Не удалось назначить merchant.");
+    } finally {
+      setBackendBusy(false);
+    }
+  };
+
+  const traderNameForDeal = (deal: Deal) =>
+    dataSource === "db" ? (deal.traderId === "backend_pending" ? "Не назначен" : `Merchant ${shortId(deal.traderId)}`) : getTrader(deal.traderId, traders).name;
+
   return (
     <div className="space-y-6">
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-black text-white">
+              Источник сделок: {dataSource === "db" ? "Supabase DB" : "Mock fallback"}
+            </div>
+            <div className="mt-1 text-sm text-muted">
+              {backendLoading ? "Проверяем DB admin API..." : backendMessage || "DB admin API доступен."}
+            </div>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => void loadDbDeals()} disabled={backendLoading || backendBusy}>
+            Обновить DB
+          </Button>
+        </div>
+      </Card>
+
       <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
         <MetricCard label="Всего сделок" value={stats.total} icon={<WalletCards size={18} />} />
         <MetricCard label="Активные" value={stats.active} icon={<AlertTriangle size={18} />} tone="amber" />
@@ -152,7 +323,7 @@ export default function AdminPage() {
                   <tr key={deal.id} className={selectedDeal?.id === deal.id ? "bg-brand-400/5" : ""}>
                     <td className="px-4 py-4 font-black text-white">{deal.id}</td>
                     <td className="px-4 py-4 text-slate-200">{deal.clientName}</td>
-                    <td className="px-4 py-4 text-slate-200">{getTrader(deal.traderId, traders).name}</td>
+                    <td className="px-4 py-4 text-slate-200">{traderNameForDeal(deal)}</td>
                     <td className="px-4 py-4 text-slate-200">{formatUsdt(deal.usdtAmount)}</td>
                     <td className="px-4 py-4 text-slate-200">{formatRub(deal.rubAmount)}</td>
                     <td className="px-4 py-4 text-slate-200">{deal.rate.toFixed(2)}</td>
@@ -185,15 +356,18 @@ export default function AdminPage() {
         {selectedDeal ? (
           <DetailPanel
             deal={selectedDeal}
-            traderName={getTrader(selectedDeal.traderId, traders).name}
+            traderName={traderNameForDeal(selectedDeal)}
             note={note}
             setNote={setNote}
             submitNote={submitNote}
-            updateDealStatus={updateDealStatus}
-            openDispute={openDispute}
-            completeDeal={completeDeal}
-            cancelDeal={cancelDeal}
-            markSupportReview={markSupportReview}
+            updateDealStatus={updateAdminStatus}
+            dataSource={dataSource}
+            backendBusy={backendBusy}
+            merchantId={merchantId}
+            setMerchantId={setMerchantId}
+            paymentMethodId={paymentMethodId}
+            setPaymentMethodId={setPaymentMethodId}
+            assignMerchant={() => void assignMerchant(selectedDeal.id)}
           />
         ) : null}
       </div>
@@ -208,10 +382,13 @@ function DetailPanel({
   setNote,
   submitNote,
   updateDealStatus,
-  openDispute,
-  completeDeal,
-  cancelDeal,
-  markSupportReview,
+  dataSource,
+  backendBusy,
+  merchantId,
+  setMerchantId,
+  paymentMethodId,
+  setPaymentMethodId,
+  assignMerchant,
 }: {
   deal: Deal;
   traderName: string;
@@ -224,10 +401,13 @@ function DetailPanel({
     actor?: "client" | "trader" | "admin" | "system",
     description?: string,
   ) => void;
-  openDispute: (id: string, actor?: "client" | "trader" | "admin" | "system") => void;
-  completeDeal: (id: string, actor?: "client" | "trader" | "admin" | "system") => void;
-  cancelDeal: (id: string, actor?: "client" | "trader" | "admin" | "system") => void;
-  markSupportReview: (id: string) => void;
+  dataSource: DataSource;
+  backendBusy: boolean;
+  merchantId: string;
+  setMerchantId: (value: string) => void;
+  paymentMethodId: string;
+  setPaymentMethodId: (value: string) => void;
+  assignMerchant: () => void;
 }) {
   const allowedAdminStatuses = getStatusOptionsForActor(deal.status, "admin");
 
@@ -271,19 +451,74 @@ function DetailPanel({
       </label>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" variant="danger" onClick={() => openDispute(deal.id, "admin")}>
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => updateDealStatus(deal.id, "dispute_opened", "admin", "Admin opened a dispute.")}
+          disabled={backendBusy}
+        >
           Открыть спор
         </Button>
-        <Button size="sm" variant="success" onClick={() => completeDeal(deal.id, "admin")}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => updateDealStatus(deal.id, "usdt_received", "admin", "Admin confirmed USDT received.")}
+          disabled={backendBusy}
+        >
+          USDT received
+        </Button>
+        <Button
+          size="sm"
+          variant="success"
+          onClick={() => updateDealStatus(deal.id, "completed", "admin", "Admin completed the deal.")}
+          disabled={backendBusy}
+        >
           Завершить
         </Button>
-        <Button size="sm" variant="secondary" onClick={() => cancelDeal(deal.id, "admin")}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => updateDealStatus(deal.id, "cancelled", "admin", "Admin cancelled the deal.")}
+          disabled={backendBusy}
+        >
           Отменить
         </Button>
-        <Button size="sm" variant="secondary" onClick={() => markSupportReview(deal.id)}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => updateDealStatus(deal.id, "support_review", "admin", "Admin sent the deal to support review.")}
+          disabled={backendBusy}
+        >
           На проверку
         </Button>
       </div>
+
+      {dataSource === "db" ? (
+        <div className="mt-5 rounded-2xl border border-line bg-white/[0.035] p-4">
+          <div className="text-sm font-black text-white">Назначить merchant</div>
+          <label className="mt-3 block">
+            <span className="text-xs font-black uppercase tracking-[0.14em] text-muted">Merchant UUID</span>
+            <input
+              value={merchantId}
+              onChange={(event) => setMerchantId(event.target.value)}
+              placeholder="00000000-0000-0000-0000-000000000002"
+              className="mt-2 h-11 w-full rounded-xl border border-line bg-[#08111f] px-3 text-sm font-bold text-white outline-none focus:border-brand-400"
+            />
+          </label>
+          <label className="mt-3 block">
+            <span className="text-xs font-black uppercase tracking-[0.14em] text-muted">Payment method UUID</span>
+            <input
+              value={paymentMethodId}
+              onChange={(event) => setPaymentMethodId(event.target.value)}
+              placeholder="optional"
+              className="mt-2 h-11 w-full rounded-xl border border-line bg-[#08111f] px-3 text-sm font-bold text-white outline-none focus:border-brand-400"
+            />
+          </label>
+          <Button className="mt-3 w-full" onClick={assignMerchant} disabled={backendBusy || !merchantId.trim()}>
+            Назначить merchant
+          </Button>
+        </div>
+      ) : null}
 
       <div className="mt-5">
         <div className="text-sm font-black text-white">Флаги риска</div>
