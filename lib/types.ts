@@ -20,6 +20,8 @@ export type PaymentMethod = {
   type: "bank" | "sbp" | "card";
 };
 
+export type UsdtNetwork = "TRC20" | "ERC20" | "BEP20";
+
 export type MockRole = "client" | "merchant" | "admin";
 
 export type AuthState = {
@@ -125,7 +127,7 @@ export type Deal = {
   usdtAmount: number;
   rubAmount: number;
   rate: number;
-  network: "TRC20";
+  network: UsdtNetwork;
   paymentMethod: PaymentMethod;
   status: DealStatus;
   createdAt: string;

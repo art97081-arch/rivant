@@ -51,8 +51,16 @@ export const MOCK_STORE_EVENT = "rivant_dark_store_updated";
 
 type CreateDealInput = {
   trader?: Trader;
+  id?: string;
   usdtAmount: number;
+  rubAmount?: number;
+  rate?: number;
+  network?: Deal["network"];
   paymentMethod: PaymentMethod;
+  status?: DealStatus;
+  createdAt?: string;
+  updatedAt?: string;
+  expiresAt?: string;
 };
 
 type CreateMerchantPaymentMethodInput = {
@@ -379,11 +387,13 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createDeal = useCallback<MockStore["createDeal"]>(
-    ({ trader, usdtAmount, paymentMethod }) => {
-      const dealId = `deal_${Date.now()}`;
-      const createdAt = nowIso();
+    ({ trader, id, usdtAmount, rubAmount, rate, network, paymentMethod, status, createdAt, updatedAt, expiresAt }) => {
+      const dealId = id ?? `deal_${Date.now()}`;
+      const createdAtValue = createdAt ?? nowIso();
       const assignedTrader = trader ?? traders.find((item) => item.isOnline && item.isVerified) ?? traders[0]!;
       const assignedExecutor = mockAssignedExecutors.find((item) => item.isOnline) ?? mockAssignedExecutors[0]!;
+      const dealRate = rate ?? rivantRate;
+      const dealRubAmount = rubAmount ?? Math.round(usdtAmount * dealRate);
       const deal: Deal = {
         id: dealId,
         clientId: "client_current",
@@ -392,15 +402,15 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
         assignedExecutor,
         direction: "USDT_RUB",
         usdtAmount,
-        rubAmount: Math.round(usdtAmount * rivantRate),
-        rate: rivantRate,
-        network: "TRC20",
+        rubAmount: dealRubAmount,
+        rate: dealRate,
+        network: network ?? "TRC20",
         paymentMethod,
-        status: "waiting_for_usdt",
-        createdAt,
-        updatedAt: createdAt,
-        expiresAt: expiresInHours(3),
-        riskFlags: usdtAmount * rivantRate >= 200000 ? ["large_amount"] : [],
+        status: status ?? "waiting_for_usdt",
+        createdAt: createdAtValue,
+        updatedAt: updatedAt ?? createdAtValue,
+        expiresAt: expiresAt ?? expiresInHours(3),
+        riskFlags: dealRubAmount >= 200000 ? ["large_amount"] : [],
         adminNotes: [],
         events: [
           makeEvent(
@@ -428,7 +438,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
             dealId,
             "rate_locked",
             "Курс Rivant зафиксирован",
-            `Курс ${rivantRate.toFixed(2)} ₽/USDT закреплен для заявки.`,
+            `Курс ${dealRate.toFixed(2)} ₽/USDT закреплен для заявки.`,
             "system",
           ),
           makeEvent(

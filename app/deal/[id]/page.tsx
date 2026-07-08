@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -13,9 +14,10 @@ import {
   TimerReset,
   Wallet,
 } from "lucide-react";
-import { mockWalletAddress } from "@/lib/mock-data";
+import { mockAssignedExecutors, mockWalletAddress, paymentMethods } from "@/lib/mock-data";
 import { useMockStore } from "@/lib/mock-store";
 import { formatDate, formatRub, formatSla, formatUsdt, minutesLeft } from "@/lib/utils";
+import type { Deal, DealEvent, DealStatus, PaymentMethod, UsdtNetwork } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusChip } from "@/components/deals/status-chip";
@@ -24,16 +26,170 @@ import { EventLog } from "@/components/deals/event-log";
 import { DealChat } from "@/components/deals/deal-chat";
 import { AuthGate } from "@/components/auth/auth-gate";
 
+const BETA_CLIENT_ID = "00000000-0000-0000-0000-000000000001";
+const APP_MODE = process.env.NEXT_PUBLIC_APP_MODE ?? "mock";
+
+type ApiDealEvent = {
+  id: string;
+  dealId: string;
+  actor: DealEvent["actor"];
+  eventType: DealEvent["type"];
+  payload?: {
+    title?: unknown;
+    description?: unknown;
+  };
+  createdAt: string;
+};
+
+type ApiDeal = {
+  id: string;
+  clientId: string;
+  status: DealStatus;
+  usdtAmount: number;
+  rubAmount: number;
+  rate: number;
+  network: UsdtNetwork;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string | null;
+  paymentDetails?: {
+    methodType: PaymentMethod["type"];
+    bankName: string | null;
+    maskedRecipient: string;
+  } | null;
+  events?: ApiDealEvent[];
+};
+
+type ApiDealResponse = {
+  deal?: ApiDeal;
+  error?: string;
+};
+
+function readPaymentMethod(apiDeal: ApiDeal): PaymentMethod {
+  const paymentDetails = apiDeal.paymentDetails;
+  const normalizedBank = paymentDetails?.bankName?.trim().toLowerCase();
+  const normalizedMasked = paymentDetails?.maskedRecipient?.trim().toLowerCase();
+
+  return (
+    paymentMethods.find((item) => item.name.toLowerCase() === normalizedBank) ??
+    paymentMethods.find((item) => item.name.toLowerCase() === normalizedMasked) ??
+    paymentMethods.find((item) => item.type === paymentDetails?.methodType) ??
+    paymentMethods[0]!
+  );
+}
+
+function mapApiEvent(event: ApiDealEvent): DealEvent {
+  const title = typeof event.payload?.title === "string" ? event.payload.title : event.eventType;
+  const description =
+    typeof event.payload?.description === "string" ? event.payload.description : "Событие сохранено в истории сделки.";
+
+  return {
+    id: event.id,
+    dealId: event.dealId,
+    type: event.eventType,
+    title,
+    description,
+    actor: event.actor,
+    createdAt: event.createdAt,
+  };
+}
+
+function mapApiDealToDisplayDeal(apiDeal: ApiDeal): Deal {
+  const createdAt = apiDeal.createdAt;
+
+  return {
+    id: apiDeal.id,
+    clientId: apiDeal.clientId,
+    clientName: "Клиент",
+    traderId: "backend_pending",
+    assignedExecutor: mockAssignedExecutors[0]!,
+    direction: "USDT_RUB",
+    usdtAmount: apiDeal.usdtAmount,
+    rubAmount: apiDeal.rubAmount,
+    rate: apiDeal.rate,
+    network: apiDeal.network,
+    paymentMethod: readPaymentMethod(apiDeal),
+    status: apiDeal.status,
+    createdAt,
+    updatedAt: apiDeal.updatedAt,
+    expiresAt: apiDeal.expiresAt ?? new Date(new Date(createdAt).getTime() + 3 * 60 * 60 * 1000).toISOString(),
+    events: (apiDeal.events ?? []).map(mapApiEvent),
+    riskFlags: [],
+    adminNotes: [],
+  };
+}
+
+async function readBackendDeal(dealId: string) {
+  const response = await fetch(`/api/deals/${encodeURIComponent(dealId)}`, {
+    headers: {
+      "x-rivant-client-id": BETA_CLIENT_ID,
+    },
+  });
+  const payload = (await response.json().catch(() => ({}))) as ApiDealResponse;
+
+  if (!response.ok || !payload.deal?.id) {
+    throw new Error(payload.error ?? `Backend deal API failed with status ${response.status}`);
+  }
+
+  return mapApiDealToDisplayDeal(payload.deal);
+}
+
 export default function DealPage() {
   const params = useParams<{ id: string }>();
   const { deals, advanceClientSentUsdt, openDispute, cancelDeal, completeDeal, authState } = useMockStore();
-  const deal = deals.find((item) => item.id === params.id);
+  const [backendDeal, setBackendDeal] = useState<Deal | null>(null);
+  const [backendReadPending, setBackendReadPending] = useState(true);
+  const [backendReadFailed, setBackendReadFailed] = useState(false);
+  const mockDeal = deals.find((item) => item.id === params.id);
+  const deal = backendDeal ?? mockDeal;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setBackendReadPending(true);
+    setBackendReadFailed(false);
+
+    void readBackendDeal(params.id)
+      .then((nextDeal) => {
+        if (cancelled) return;
+        setBackendDeal(nextDeal);
+      })
+      .catch((caughtError) => {
+        console.warn("[Rivant beta] backend deal read unavailable", caughtError);
+        if (cancelled) return;
+        setBackendDeal(null);
+        setBackendReadFailed(true);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setBackendReadPending(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [params.id]);
+
+  const shouldShowMissingDeal = useMemo(() => {
+    if (deal) return false;
+    if (backendReadPending) return false;
+    return APP_MODE === "mock" ? backendReadFailed : true;
+  }, [backendReadFailed, backendReadPending, deal]);
 
   if (authState.user?.role !== "client") {
     return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
   }
 
-  if (!deal) {
+  if (!deal && backendReadPending) {
+    return (
+      <Card className="border-[#E5EAF0] bg-white p-8 shadow-[0_18px_50px_rgba(15,23,42,0.08)]">
+        <h2 className="text-2xl font-black text-slate-950">Загружаем сделку</h2>
+        <p className="mt-2 text-slate-500">Проверяем Deal Room и подготавливаем данные заявки.</p>
+      </Card>
+    );
+  }
+
+  if (shouldShowMissingDeal) {
     return (
       <Card className="border-[#E5EAF0] bg-white p-8 shadow-[0_18px_50px_rgba(15,23,42,0.08)]">
         <h2 className="text-2xl font-black text-slate-950">Сделка не найдена</h2>
@@ -41,6 +197,8 @@ export default function DealPage() {
       </Card>
     );
   }
+
+  if (!deal) return null;
 
   const slaOverdue = minutesLeft(deal.expiresAt) <= 0 || deal.riskFlags.includes("sla_overdue");
   const canTransfer = [
@@ -195,15 +353,30 @@ export default function DealPage() {
             </p>
           </Card>
 
-          <Card className="rounded-[26px] border-[#E3E7EE] bg-white p-4 shadow-[0_12px_34px_rgba(15,23,42,0.05)]">
+          <Card className="deal-desktop-only rounded-[26px] border-[#E3E7EE] bg-white p-4 shadow-[0_12px_34px_rgba(15,23,42,0.05)]">
             <h3 className="text-xl font-black text-slate-950">История сделки</h3>
             <div className="mt-4">
               <EventLog events={deal.events} />
             </div>
           </Card>
+
+          <div className="deal-mobile-only space-y-3">
+            <details className="deal-mobile-details">
+              <summary>Чат сделки</summary>
+              <div className="mt-3">
+                <DealChat deal={deal} />
+              </div>
+            </details>
+            <details className="deal-mobile-details">
+              <summary>История сделки</summary>
+              <div className="mt-3">
+                <EventLog events={deal.events} />
+              </div>
+            </details>
+          </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="deal-side-column space-y-4">
           <DealChat deal={deal} />
 
           <Card className="rounded-[24px] border-[#E5EAF0] bg-white p-5 shadow-[0_12px_34px_rgba(15,23,42,0.05)]">
