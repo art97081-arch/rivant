@@ -76,7 +76,7 @@ export default function HomePage() {
   }, []);
 
   return (
-    <div>
+    <div className="mobile-home-page">
       <section className="overflow-hidden bg-white">
         <div className="relative bg-[#07101D]">
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -152,7 +152,7 @@ function HeroMetrics() {
   ];
 
   return (
-    <div className="mt-8">
+    <div className="hero-metrics mt-8">
       <div className="grid max-w-[670px] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map((metric) => (
           <div
@@ -251,12 +251,12 @@ function ExchangePanel({
         />
       </div>
 
-      <div className="mt-4 grid overflow-hidden rounded-xl border border-white/12 bg-white/5 md:grid-cols-2">
+      <div className="exchange-rate-summary mt-4 grid overflow-hidden rounded-xl border border-white/12 bg-white/5 md:grid-cols-2">
         <RateCell label="Курс Rivant" value={`${rivantRate.toFixed(2)} ₽`} note="за 1 USDT" />
         <RateCell label="Ожидаемое время" value={`~ ${expectedPayoutTime}`} note="среднее" />
       </div>
 
-      <div className="mt-4 rounded-xl border border-white/12 bg-white/5 p-3">
+      <div className="exchange-route-preview mt-4 rounded-xl border border-white/12 bg-white/5 p-3">
         <div className="grid gap-2 text-sm font-black text-white sm:grid-cols-5 sm:items-center sm:gap-3">
           <RouteNode icon={<CircleDollarSign size={18} />} title="USDT" text="в Rivant" tone="green" />
           <ArrowRight size={18} className="hidden text-slate-300 sm:block" />
@@ -266,7 +266,7 @@ function ExchangePanel({
         </div>
       </div>
 
-      <div className="mt-4 grid overflow-hidden rounded-xl border border-white/12 bg-white/5 md:grid-cols-2">
+      <div className="exchange-security-notes mt-4 grid overflow-hidden rounded-xl border border-white/12 bg-white/5 md:grid-cols-2">
         <InfoNote
           icon={<ShieldCheck size={24} />}
           text="Исполнитель будет назначен автоматически после получения USDT."
@@ -277,13 +277,13 @@ function ExchangePanel({
       {(Number(amount) || 0) > 0 ? (
         <a
           href={startExchangeHref}
-          className="relative mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#15BDEB] px-4 py-2.5 text-base font-bold text-[#06111D] shadow-[0_14px_30px_rgba(21,189,235,0.28)] transition hover:bg-[#42d5f6]"
+          className="start-exchange-link relative mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#15BDEB] px-4 py-2.5 text-base font-bold text-[#06111D] shadow-[0_14px_30px_rgba(21,189,235,0.28)] transition hover:bg-[#42d5f6]"
         >
           <span>Начать обмен</span>
           <ArrowRight size={18} className="absolute right-4" />
         </a>
       ) : (
-        <span className="relative mt-4 inline-flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#15BDEB] px-4 py-2.5 text-base font-bold text-[#06111D] opacity-45 shadow-[0_14px_30px_rgba(21,189,235,0.28)]">
+        <span className="start-exchange-link relative mt-4 inline-flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#15BDEB] px-4 py-2.5 text-base font-bold text-[#06111D] opacity-45 shadow-[0_14px_30px_rgba(21,189,235,0.28)]">
           <span>Начать обмен</span>
           <ArrowRight size={18} className="absolute right-4" />
         </span>

@@ -7,6 +7,7 @@ import {
   BadgeCheck,
   BarChart3,
   Bell,
+  ChevronDown,
   CircleDollarSign,
   Clock3,
   Copy,
@@ -103,6 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useMockStore();
   const { theme, toggleTheme } = useTheme();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [mobileDemoOpen, setMobileDemoOpen] = useState(false);
   const zone = zoneForPath(pathname);
 
   const clientTabs: NavItem[] = [
@@ -124,6 +126,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const adminNav: NavItem[] = [{ href: "/admin", label: "Управление", icon: ShieldAlert }];
   const navItems = zone === "merchant" ? merchantNav : zone === "admin" ? adminNav : [];
   const requiredMockRole: MockRole | null = zone === "merchant" ? "merchant" : zone === "admin" ? "admin" : null;
+  const mobileNavItems =
+    authState.user?.role === "merchant"
+      ? [
+          { href: "/merchant", label: "Обзор", icon: LayoutDashboard },
+          { href: "/merchant/requests", label: "Заявки", icon: ListChecks },
+          { href: lastDealId ? `/merchant/deals/${lastDealId}` : "/merchant/requests", label: "Сделки", icon: Clock3 },
+          { href: "/merchant/payments", label: "Платежи", icon: WalletCards },
+        ]
+      : [
+          { href: "/", label: "Обмен", icon: CircleDollarSign },
+          { href: "/orders", label: "Сделки", icon: Clock3 },
+          { href: "/aml", label: "AML", icon: ShieldAlert },
+          { href: "/support", label: "Помощь", icon: Headphones },
+        ];
 
   // Temporary mock role gate for preview only. This is not production auth or a security boundary.
   if (requiredMockRole && authState.user?.role !== requiredMockRole) {
@@ -206,6 +222,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </div>
             </div>
+            <MobileTopBar
+              currentRole={authState.user?.role}
+              onOpenDemo={() => setMobileDemoOpen(true)}
+              dark
+            />
           </header>
           <main
             className={cn(
@@ -230,6 +251,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
             {children}
           </main>
+          <MobileBottomNav pathname={pathname} items={mobileNavItems} />
+          <MobileDemoSheet
+            open={mobileDemoOpen}
+            currentRole={authState.user?.role}
+            onRoleChange={(role) => {
+              login(role);
+              setMobileDemoOpen(false);
+            }}
+            onReset={() => {
+              resetMockState();
+              setMobileDemoOpen(false);
+            }}
+            onClose={() => setMobileDemoOpen(false)}
+          />
         </div>
       </div>
     );
@@ -243,6 +278,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       data-theme={zone === "merchant" ? theme : undefined}
     >
+      {zone === "merchant" ? (
+        <MobileTopBar currentRole={authState.user?.role} onOpenDemo={() => setMobileDemoOpen(true)} />
+      ) : null}
       <aside className="merchant-aside border-b border-line px-3 py-5 backdrop-blur-xl lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <Link
           href={zone === "merchant" ? "/merchant" : zone === "admin" ? "/admin" : "/"}
@@ -426,6 +464,121 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : null}
         <main className="merchant-main mx-auto w-full px-5 py-5">{children}</main>
       </div>
+      {zone === "merchant" ? (
+        <>
+          <MobileBottomNav pathname={pathname} items={mobileNavItems} merchant />
+          <MobileDemoSheet
+            open={mobileDemoOpen}
+            currentRole={authState.user?.role}
+            onRoleChange={(role) => {
+              login(role);
+              setMobileDemoOpen(false);
+            }}
+            onReset={() => {
+              resetMockState();
+              setMobileDemoOpen(false);
+            }}
+            onClose={() => setMobileDemoOpen(false)}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function MobileTopBar({
+  currentRole,
+  onOpenDemo,
+  dark = false,
+}: {
+  currentRole?: MockRole;
+  onOpenDemo: () => void;
+  dark?: boolean;
+}) {
+  return (
+    <div className={cn("mobile-top-bar", dark && "is-dark")}>
+      <Link href="/" className="mobile-brand" aria-label="Rivant">
+        Rivant
+      </Link>
+      <button type="button" className="mobile-demo-trigger" onClick={onOpenDemo}>
+        <span>{currentRole === "merchant" ? "Исполнитель" : "Клиент"}</span>
+        <ChevronDown size={16} />
+      </button>
+    </div>
+  );
+}
+
+function MobileBottomNav({
+  pathname,
+  items,
+  merchant = false,
+}: {
+  pathname: string;
+  items: NavItem[];
+  merchant?: boolean;
+}) {
+  return (
+    <nav className={cn("mobile-bottom-nav", merchant && "is-merchant")} aria-label="Основная навигация">
+      {items.map((item) => {
+        const active = isNavItemActive(pathname, item.href) || (item.href === "/orders" && pathname.startsWith("/deal"));
+        return (
+          <Link key={`${item.href}-${item.label}`} href={item.href} className={cn(active && "active")}>
+            <item.icon size={19} />
+            <span>{item.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function MobileDemoSheet({
+  open,
+  currentRole,
+  onRoleChange,
+  onReset,
+  onClose,
+}: {
+  open: boolean;
+  currentRole?: MockRole;
+  onRoleChange: (role: MockRole) => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  if (!open) return null;
+
+  return (
+    <div className="mobile-sheet-backdrop">
+      <button type="button" className="mobile-sheet-scrim" aria-label="Закрыть демо-режим" onClick={onClose} />
+      <section
+        className="mobile-demo-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Демонстрационный режим"
+      >
+        <div className="mobile-sheet-handle" />
+        <h2>Демо-режим</h2>
+        <p>Демонстрационный режим. Данные хранятся в браузере.</p>
+        <div className="mobile-sheet-actions">
+          <button
+            type="button"
+            className={cn(currentRole === "client" && "active")}
+            onClick={() => onRoleChange("client")}
+          >
+            Смотреть как клиент
+          </button>
+          <button
+            type="button"
+            className={cn(currentRole === "merchant" && "active")}
+            onClick={() => onRoleChange("merchant")}
+          >
+            Смотреть как исполнитель
+          </button>
+          <button type="button" className="danger" onClick={onReset}>
+            Сбросить demo-данные
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
