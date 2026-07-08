@@ -305,6 +305,7 @@ Notes:
 
 - `payload` should include human-readable title/description when needed by UI timeline views.
 - Status changes should always write a `deal_events` row and a system chat message.
+- Client RUB receipt confirmation writes `client_confirmed_rub_received`.
 
 ### deal_messages
 
@@ -380,7 +381,7 @@ Required audited actions:
 - Merchant accepts.
 - Payment details are revealed.
 - Merchant marks RUB sent.
-- Client confirms RUB received.
+- Client confirms RUB received via `confirm_rub_received`.
 - Dispute/support/admin manual actions.
 - Blocked status transition attempts.
 

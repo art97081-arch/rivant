@@ -55,6 +55,7 @@ export type DealEvent = {
     | "admin_note_added"
     | "admin_status_changed"
     | "client_marked_usdt_sent"
+    | "client_confirmed_rub_received"
     | "merchant_accepted"
     | "merchant_marked_rub_sent"
     | "merchant_uploaded_proof"

@@ -52,6 +52,7 @@ function humanTitle(event: DealEvent) {
   if (event.type === "dispute_opened") return "Открыт спор";
   if (event.type === "deal_cancelled") return "Сделка отменена";
   if (event.type === "client_marked_usdt_sent") return "Клиент отметил USDT";
+  if (event.type === "client_confirmed_rub_received") return "Клиент подтвердил RUB";
   if (event.type === "merchant_accepted") return "Исполнитель принял заявку";
   if (event.type === "merchant_marked_rub_sent") return "Исполнитель отправил RUB";
   if (event.type === "merchant_uploaded_proof") return "Чек загружен";

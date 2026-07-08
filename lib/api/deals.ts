@@ -2,7 +2,9 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { canTransitionDealStatus } from "@/lib/deal-status";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/service-role";
+import type { DealStatus } from "@/lib/types";
 
 const BETA_FIXED_USDT_RUB_RATE = 91.72;
 const BETA_DEAL_TTL_HOURS = 3;
@@ -21,7 +23,7 @@ type DealRow = {
   id: string;
   client_id: string;
   merchant_id: string | null;
-  status: string;
+  status: DealStatus;
   usdt_amount: number | string;
   rub_amount: number | string;
   rate: number | string;
@@ -63,6 +65,14 @@ type DealEventRow = {
   new_status: string | null;
   payload: JsonRecord | null;
   created_at: string;
+};
+
+type NormalizedDeal = ReturnType<typeof normalizeDealRow>;
+type NormalizedPaymentDetails = ReturnType<typeof normalizePaymentDetails>;
+type NormalizedDealEvent = ReturnType<typeof normalizeDealEvent>;
+type DealWithDetailsAndEvents = NormalizedDeal & {
+  paymentDetails: NormalizedPaymentDetails;
+  events: NormalizedDealEvent[];
 };
 
 export type CreateDealInput = {
@@ -279,6 +289,25 @@ export function createDealsSupabaseClient() {
   return createSupabaseServiceRoleClient();
 }
 
+async function readDealById(supabase: SupabaseClient, dealId: string): Promise<ApiResult<DealRow>> {
+  if (!isUuid(dealId)) return { ok: false, status: 400, error: "Deal id must be a UUID." };
+
+  const { data, error } = await supabase
+    .from("deals")
+    .select(
+      "id, client_id, merchant_id, status, usdt_amount, rub_amount, rate, payment_method_id, network, tx_hash, created_at, updated_at, expires_at, completed_at, usdt_received_at, merchant_assigned_at, merchant_accepted_at, rub_sent_at, client_confirmed_at, cancelled_at, dispute_opened_at, metadata",
+    )
+    .eq("id", dealId)
+    .single<DealRow>();
+
+  if (error) {
+    const status = error.code === "PGRST116" ? 404 : 500;
+    return { ok: false, status, error: status === 404 ? "Deal not found." : error.message };
+  }
+
+  return { ok: true, value: data };
+}
+
 export async function createDealInDatabase(
   supabase: SupabaseClient,
   input: CreateDealInput,
@@ -420,7 +449,11 @@ export async function createDealInDatabase(
   };
 }
 
-export async function readDealFromDatabase(supabase: SupabaseClient, dealId: string, clientId: string) {
+export async function readDealFromDatabase(
+  supabase: SupabaseClient,
+  dealId: string,
+  clientId: string,
+): Promise<ApiResult<DealWithDetailsAndEvents>> {
   if (!isUuid(dealId)) return { ok: false, status: 400, error: "Deal id must be a UUID." } satisfies ApiResult<never>;
   if (!isUuid(clientId)) return { ok: false, status: 400, error: "clientId must be a UUID." } satisfies ApiResult<never>;
 
@@ -464,4 +497,90 @@ export async function readDealFromDatabase(supabase: SupabaseClient, dealId: str
       events: (events ?? []).map(normalizeDealEvent),
     },
   };
+}
+
+export async function confirmDealRubReceived(
+  supabase: SupabaseClient,
+  dealId: string,
+  clientId: string,
+): Promise<ApiResult<DealWithDetailsAndEvents>> {
+  if (!isUuid(clientId)) return { ok: false, status: 400, error: "clientId must be a UUID." };
+
+  const current = await readDealById(supabase, dealId);
+  if (!current.ok) return current;
+
+  if (current.value.client_id !== clientId) {
+    return { ok: false, status: 403, error: "Deal does not belong to this client." };
+  }
+
+  if (["completed", "cancelled", "dispute_opened", "expired"].includes(current.value.status)) {
+    return { ok: false, status: 400, error: `Deal is already ${current.value.status}.` };
+  }
+
+  const confirmationStatuses: DealStatus[] = ["rub_sent", "waiting_client_confirmation"];
+  if (
+    !confirmationStatuses.includes(current.value.status) ||
+    !canTransitionDealStatus(current.value.status, "completed", "client")
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Client confirmation is not allowed from ${current.value.status}.`,
+    };
+  }
+
+  const now = new Date().toISOString();
+  const { data: deal, error: dealError } = await supabase
+    .from("deals")
+    .update({
+      status: "completed",
+      client_confirmed_at: now,
+      completed_at: now,
+      updated_at: now,
+    })
+    .eq("id", dealId)
+    .eq("client_id", clientId)
+    .select(
+      "id, client_id, merchant_id, status, usdt_amount, rub_amount, rate, payment_method_id, network, tx_hash, created_at, updated_at, expires_at, completed_at, usdt_received_at, merchant_assigned_at, merchant_accepted_at, rub_sent_at, client_confirmed_at, cancelled_at, dispute_opened_at, metadata",
+    )
+    .single<DealRow>();
+
+  if (dealError) return createDatabaseError(dealError.message, dealError.code);
+
+  const payload = {
+    source: "client_api_v0",
+    previousStatus: current.value.status,
+    newStatus: "completed",
+    confirmedAt: now,
+  };
+
+  const { error: eventError } = await supabase.from("deal_events").insert({
+    deal_id: deal.id,
+    actor: "client",
+    actor_id: clientId,
+    event_type: "client_confirmed_rub_received",
+    previous_status: current.value.status,
+    new_status: "completed",
+    payload: {
+      ...payload,
+      title: "Клиент подтвердил получение RUB",
+      description: "Client confirmed RUB receipt and completed the deal.",
+    },
+  });
+
+  if (eventError) return createDatabaseError(eventError.message, eventError.code);
+
+  const { error: auditError } = await supabase.from("audit_logs").insert({
+    actor_type: "client",
+    actor_id: clientId,
+    action: "confirm_rub_received",
+    entity_type: "deal",
+    entity_id: deal.id,
+    deal_id: deal.id,
+    payload,
+  });
+
+  if (auditError) return createDatabaseError(auditError.message, auditError.code);
+
+  return readDealFromDatabase(supabase, dealId, clientId);
 }

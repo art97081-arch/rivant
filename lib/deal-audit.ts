@@ -5,6 +5,7 @@ type MockAuditAction =
   | "deal_created"
   | "status_changed"
   | "client_marked_usdt_sent"
+  | "client_confirmed_rub_received"
   | "merchant_accepted"
   | "merchant_marked_rub_sent"
   | "merchant_uploaded_proof"
@@ -25,6 +26,7 @@ type BuildAuditInput = {
 function eventTypeForAction(action: MockAuditAction, toStatus?: DealStatus): DealEvent["type"] {
   if (action === "deal_created") return "deal_created";
   if (action === "client_marked_usdt_sent") return "client_marked_usdt_sent";
+  if (action === "client_confirmed_rub_received") return "client_confirmed_rub_received";
   if (action === "merchant_accepted") return "merchant_accepted";
   if (action === "merchant_marked_rub_sent") return "merchant_marked_rub_sent";
   if (action === "merchant_uploaded_proof") return "merchant_uploaded_proof";
@@ -39,6 +41,7 @@ function eventTypeForAction(action: MockAuditAction, toStatus?: DealStatus): Dea
 
 function titleForAction(action: MockAuditAction, toStatus?: DealStatus) {
   if (action === "client_marked_usdt_sent") return "Клиент отметил перевод USDT";
+  if (action === "client_confirmed_rub_received") return "Клиент подтвердил получение RUB";
   if (action === "merchant_accepted") return "Исполнитель принял заявку";
   if (action === "merchant_marked_rub_sent") return "Исполнитель отметил выплату RUB";
   if (action === "merchant_uploaded_proof") return "Чек загружен";

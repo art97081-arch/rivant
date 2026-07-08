@@ -33,7 +33,7 @@ type ApiDealEvent = {
   id: string;
   dealId: string;
   actor: DealEvent["actor"];
-  eventType: DealEvent["type"];
+  eventType: string;
   payload?: {
     title?: unknown;
     description?: unknown;
@@ -79,6 +79,33 @@ function readPaymentMethod(apiDeal: ApiDeal): PaymentMethod {
 }
 
 function mapApiEvent(event: ApiDealEvent): DealEvent {
+  const knownEventTypes: DealEvent["type"][] = [
+    "deal_created",
+    "rate_locked",
+    "dispatch_started",
+    "executor_assigned",
+    "executor_accepted",
+    "usdt_received",
+    "rub_payout_started",
+    "rub_sent",
+    "client_confirmation_requested",
+    "status_changed",
+    "status_transition_blocked",
+    "dispute_opened",
+    "admin_note_added",
+    "admin_status_changed",
+    "client_marked_usdt_sent",
+    "client_confirmed_rub_received",
+    "merchant_accepted",
+    "merchant_marked_rub_sent",
+    "merchant_uploaded_proof",
+    "support_review_started",
+    "deal_completed",
+    "deal_cancelled",
+  ];
+  const type = knownEventTypes.includes(event.eventType as DealEvent["type"])
+    ? (event.eventType as DealEvent["type"])
+    : "status_changed";
   const title = typeof event.payload?.title === "string" ? event.payload.title : event.eventType;
   const description =
     typeof event.payload?.description === "string" ? event.payload.description : "Событие сохранено в истории сделки.";
@@ -86,7 +113,7 @@ function mapApiEvent(event: ApiDealEvent): DealEvent {
   return {
     id: event.id,
     dealId: event.dealId,
-    type: event.eventType,
+    type,
     title,
     description,
     actor: event.actor,
@@ -134,12 +161,30 @@ async function readBackendDeal(dealId: string) {
   return mapApiDealToDisplayDeal(payload.deal);
 }
 
+async function confirmBackendDeal(dealId: string) {
+  const response = await fetch(`/api/deals/${encodeURIComponent(dealId)}/confirm`, {
+    method: "POST",
+    headers: {
+      "x-rivant-client-id": BETA_CLIENT_ID,
+    },
+  });
+  const payload = (await response.json().catch(() => ({}))) as ApiDealResponse;
+
+  if (!response.ok || !payload.deal?.id) {
+    throw new Error(payload.error ?? `Backend confirm API failed with status ${response.status}`);
+  }
+
+  return mapApiDealToDisplayDeal(payload.deal);
+}
+
 export default function DealPage() {
   const params = useParams<{ id: string }>();
   const { deals, advanceClientSentUsdt, openDispute, cancelDeal, completeDeal, authState } = useMockStore();
   const [backendDeal, setBackendDeal] = useState<Deal | null>(null);
   const [backendReadPending, setBackendReadPending] = useState(true);
   const [backendReadFailed, setBackendReadFailed] = useState(false);
+  const [backendActionPending, setBackendActionPending] = useState(false);
+  const [backendActionError, setBackendActionError] = useState("");
   const mockDeal = deals.find((item) => item.id === params.id);
   const deal = backendDeal ?? mockDeal;
 
@@ -175,6 +220,29 @@ export default function DealPage() {
     if (backendReadPending) return false;
     return APP_MODE === "mock" ? backendReadFailed : true;
   }, [backendReadFailed, backendReadPending, deal]);
+
+  const confirmRubReceived = async () => {
+    setBackendActionError("");
+    if (!deal) return;
+
+    if (!backendDeal) {
+      completeDeal(deal.id, "client");
+      return;
+    }
+
+    setBackendActionPending(true);
+    try {
+      const nextDeal = await confirmBackendDeal(backendDeal.id);
+      setBackendDeal(nextDeal);
+    } catch (caughtError) {
+      console.error("[Rivant beta] failed to confirm backend deal", caughtError);
+      setBackendActionError(
+        caughtError instanceof Error ? caughtError.message : "Не удалось подтвердить получение RUB.",
+      );
+    } finally {
+      setBackendActionPending(false);
+    }
+  };
 
   if (authState.user?.role !== "client") {
     return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
@@ -296,9 +364,14 @@ export default function DealPage() {
                   </>
                 ) : null}
                 {deal.status === "rub_sent" || deal.status === "waiting_client_confirmation" ? (
-                  <Button variant="success" onClick={() => completeDeal(deal.id, "client")}>
+                  <Button variant="success" onClick={() => void confirmRubReceived()} disabled={backendActionPending}>
                     Я получил RUB
                   </Button>
+                ) : null}
+                {backendActionError ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-bold text-red-700">
+                    {backendActionError}
+                  </div>
                 ) : null}
                 {deal.status === "completed" ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700">
