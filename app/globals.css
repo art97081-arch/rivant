@@ -1067,6 +1067,11 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.merchant-detail strong.merchant-detail-value-compact {
+  font-size: 16px;
+  line-height: 1.25;
+}
+
 .merchant-metric > svg {
   order: -1;
   height: 36px;

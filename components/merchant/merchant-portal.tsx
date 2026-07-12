@@ -880,8 +880,8 @@ export function MerchantDealRoom({ id }: { id: string }) {
           <Panel title={accepted ? "Реквизиты клиента" : "Реквизиты скрыты"}>
             {accepted ? (
               <div className="merchant-details-grid">
-                <Detail label="Получатель" value={revealedDetails.receiver} />
-                <Detail label="Банк" value={revealedDetails.bank} />
+                <Detail label="Получатель" value={revealedDetails.receiver} compactValue />
+                <Detail label="Банк" value={revealedDetails.bank} compactValue />
                 <Detail label="Счет/карта" value={revealedDetails.account} />
                 <Detail label="СБП" value={revealedDetails.sbpPhone} />
                 <Detail label="Комментарий" value={revealedDetails.comment} />
@@ -2057,11 +2057,11 @@ function SettingRows({ rows }: { rows: [string, string][] }) {
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({ label, value, compactValue = false }: { label: string; value: string; compactValue?: boolean }) {
   return (
     <div className="merchant-detail">
       <span>{label}</span>
-      <strong>{value}</strong>
+      <strong className={cn(compactValue && "merchant-detail-value-compact")}>{value}</strong>
     </div>
   );
 }
