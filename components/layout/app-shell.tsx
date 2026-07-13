@@ -107,6 +107,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileDemoOpen, setMobileDemoOpen] = useState(false);
   const zone = zoneForPath(pathname);
 
+  if (pathname === "/beta-access") return children;
+
   const clientTabs: NavItem[] = [
     { href: "/", label: "Обмен", icon: CircleDollarSign },
     { href: "/orders", label: "Мои сделки", icon: Clock3 },
