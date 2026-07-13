@@ -3,6 +3,7 @@ import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
 import { MockStoreProvider } from "@/lib/mock-store";
 import { ThemeProvider } from "@/lib/theme";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export const metadata: Metadata = {
   title: "Rivant Exchange",
@@ -22,6 +23,7 @@ export default function RootLayout({
             <AppShell>{children}</AppShell>
           </MockStoreProvider>
         </ThemeProvider>
+        <SpeedInsights />
       </body>
     </html>
   );
