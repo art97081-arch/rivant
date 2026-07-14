@@ -7,6 +7,7 @@ import { useMockStore } from "@/lib/mock-store";
 import { cn, formatTime } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/lib/theme";
+import { isExecutorVisible } from "@/lib/mock-deals";
 
 type DealChatProps = {
   deal: Deal;
@@ -19,17 +20,19 @@ export function DealChat({ deal, compact = false, surface = "default" }: DealCha
   const { theme } = useTheme();
   const [text, setText] = useState("");
   const merchantDark = surface === "merchant" && theme === "dark";
+  const executorIsVisible = surface === "merchant" || isExecutorVisible(deal.status);
   const messages = useMemo(
     () =>
       chatMessages
         .filter((message) => message.dealId === deal.id)
+        .filter((message) => executorIsVisible || message.role !== "trader")
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
-    [chatMessages, deal.id],
+    [chatMessages, deal.id, executorIsVisible],
   );
 
   const submit = () => {
     if (!text.trim()) return;
-    sendDealChatMessage(deal.id, `Исполнитель ${deal.assignedExecutor.code}`, text);
+    sendDealChatMessage(deal.id, surface === "merchant" ? executorName : "Клиент", text);
     setText("");
   };
   const executorName = `Исполнитель ${deal.assignedExecutor.code}`;
@@ -44,15 +47,21 @@ export function DealChat({ deal, compact = false, surface = "default" }: DealCha
       <header className="border-b border-[#E5EAF0] p-4">
         <div className="flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#15BDEB]/30 bg-[#EAF9FE] text-sm font-black text-[#1797D8]">
-            {deal.assignedExecutor.code.slice(0, 1)}
+            {executorIsVisible ? deal.assignedExecutor.code.slice(0, 1) : "R"}
           </div>
           <div className="min-w-0">
             <div className="truncate font-black text-slate-950">Чат сделки</div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
-              <span className={deal.assignedExecutor.isOnline ? "text-emerald-600" : "text-slate-400"}>
-                {deal.assignedExecutor.isOnline ? "на линии" : "не на линии"}
-              </span>
-              <span>{executorName}</span>
+              {executorIsVisible ? (
+                <>
+                  <span className={deal.assignedExecutor.isOnline ? "text-emerald-600" : "text-slate-400"}>
+                    {deal.assignedExecutor.isOnline ? "на линии" : "не на линии"}
+                  </span>
+                  <span>{executorName}</span>
+                </>
+              ) : (
+                <span className="text-sky-600">Системный канал Rivant</span>
+              )}
               <span>Сделка {deal.id}</span>
             </div>
           </div>

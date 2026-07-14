@@ -10,17 +10,15 @@ import {
   merchantMarkRubSent as buildMerchantRubSentStep,
   resetDemoDealFlow as buildResetDemoDealFlow,
 } from "@/lib/demo-flow";
+import { paymentMethods, rivantRate } from "@/lib/mock-data";
+import { mockChatMessages, mockDeals } from "@/lib/mock-deals";
 import {
-  mockDeals,
   mockAssignedExecutors,
-  mockChatMessages,
   mockMerchantAds,
   mockMerchantPaymentMethods,
   mockMerchantReviews,
   mockTraders,
-  paymentMethods,
-  rivantRate,
-} from "@/lib/mock-data";
+} from "@/lib/mock-merchants";
 import { buildDealAuditEvent } from "@/lib/deal-audit";
 import { canTransitionDealStatus, type DealActor } from "@/lib/deal-status";
 import { getPreviewRole, makePreviewAuthState, setPreviewRole } from "@/lib/preview-role";
@@ -40,13 +38,13 @@ import type {
   Trader,
 } from "@/lib/types";
 
-const DEALS_KEY = "rivant_p2p_deals_v5";
-const TRADERS_KEY = "rivant_p2p_traders_v5";
-const LAST_DEAL_KEY = "rivant_p2p_last_deal_id_v5";
-const ADS_KEY = "rivant_p2p_ads_v1";
-const MERCHANT_METHODS_KEY = "rivant_p2p_merchant_methods_v2";
-const AUTH_KEY = "rivant_p2p_auth_v1";
-const CHAT_KEY = "rivant_p2p_chat_messages_v2";
+const DEALS_KEY = "rivant_mock_deals_v6";
+const TRADERS_KEY = "rivant_mock_merchants_v6";
+const LAST_DEAL_KEY = "rivant_mock_last_deal_id_v6";
+const ADS_KEY = "rivant_mock_merchant_ads_v2";
+const MERCHANT_METHODS_KEY = "rivant_mock_merchant_methods_v3";
+const AUTH_KEY = "rivant_mock_auth_v2";
+const CHAT_KEY = "rivant_mock_chat_messages_v3";
 export const MOCK_STORE_EVENT = "rivant_dark_store_updated";
 
 type CreateDealInput = {
@@ -422,20 +420,6 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
           ),
           makeEvent(
             dealId,
-            "executor_assigned",
-            "Исполнитель назначен",
-            `Rivant назначил обезличенного исполнителя ${assignedExecutor.code}.`,
-            "system",
-          ),
-          makeEvent(
-            dealId,
-            "dispatch_started",
-            "Запущено распределение",
-            "Rivant проверил доступность исполнителей и метод выплаты.",
-            "system",
-          ),
-          makeEvent(
-            dealId,
             "rate_locked",
             "Курс Rivant зафиксирован",
             `Курс ${dealRate.toFixed(2)} ₽/USDT закреплен для заявки.`,
@@ -456,7 +440,6 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
         makeChatMessage(dealId, "system", "Rivant", "Заявка создана"),
         makeChatMessage(dealId, "system", "Rivant", "Курс Rivant зафиксирован"),
         makeChatMessage(dealId, "system", "Rivant", "Ожидается перевод USDT в защищенный маршрут Rivant"),
-        makeChatMessage(dealId, "system", "Rivant", `Исполнитель ${assignedExecutor.code} назначен`),
       ]);
       persist(nextDeals, traders, deal.id);
       return deal;
@@ -559,9 +542,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
         riskFlags: riskForStatus(status, deal.riskFlags),
         events: [
           makeAuditEvent(auditEvent),
-          ...extraEvents.map((event) =>
-            makeEvent(dealId, event.type, event.title, event.description, event.actor),
-          ),
+          ...extraEvents.map((event) => makeEvent(dealId, event.type, event.title, event.description, event.actor)),
           ...deal.events,
         ],
       }));
@@ -666,13 +647,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   const merchantMarkRubSent = useCallback<MockStore["merchantMarkRubSent"]>(
     (dealId) => {
       const step = buildMerchantRubSentStep(dealId);
-      return applyDemoTransition(
-        step.dealId,
-        step.status,
-        step.actor,
-        "merchant_marked_rub_sent",
-        step.description,
-      );
+      return applyDemoTransition(step.dealId, step.status, step.actor, "merchant_marked_rub_sent", step.description);
     },
     [applyDemoTransition],
   );
@@ -680,19 +655,14 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
   const clientConfirmRubReceived = useCallback<MockStore["clientConfirmRubReceived"]>(
     (dealId) => {
       const step = buildClientConfirmStep(dealId);
-      return applyDemoTransition(
-        step.dealId,
-        step.status,
-        step.actor,
-        "status_changed",
-        step.description,
-      );
+      return applyDemoTransition(step.dealId, step.status, step.actor, "status_changed", step.description);
     },
     [applyDemoTransition],
   );
 
   const openDispute = useCallback<MockStore["openDispute"]>(
-    (dealId, actor = "client") => updateDealStatus(dealId, "dispute_opened", actor, "Сделка передана на арбитраж Rivant."),
+    (dealId, actor = "client") =>
+      updateDealStatus(dealId, "dispute_opened", actor, "Сделка передана на арбитраж Rivant."),
     [updateDealStatus],
   );
 

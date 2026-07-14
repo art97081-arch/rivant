@@ -1,47 +1,25 @@
 import { Check, TriangleAlert } from "lucide-react";
+import { clientDealTimeline } from "@/lib/mock-deals";
 import type { DealStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-const steps: { label: string; status: DealStatus }[] = [
-  { label: "Курс зафиксирован", status: "rate_locked" },
-  { label: "Исполнитель назначается", status: "dispatching_executor" },
-  { label: "Исполнитель назначен", status: "executor_assigned" },
-  { label: "USDT получены", status: "usdt_received" },
-  { label: "RUB в выплате", status: "rub_payout_in_progress" },
-  { label: "RUB отправлены", status: "rub_sent" },
-  { label: "Сделка завершена", status: "completed" },
-];
-
-const order: DealStatus[] = [
-  "rate_locked",
-  "waiting_for_usdt",
-  "dispatching_executor",
-  "executor_assigned",
-  "executor_accepted",
-  "usdt_received",
-  "rub_payout_in_progress",
-  "rub_sent",
-  "waiting_client_confirmation",
-  "completed",
-];
 
 const stepIndexByStatus: Partial<Record<DealStatus, number>> = {
   rate_locked: 0,
   waiting_for_usdt: 0,
+  usdt_received: 2,
   dispatching_executor: 1,
   executor_assigned: 2,
   executor_accepted: 2,
-  usdt_received: 3,
-  rub_payout_in_progress: 4,
-  rub_sent: 5,
-  waiting_client_confirmation: 5,
-  completed: 6,
+  rub_payout_in_progress: 2,
+  rub_sent: 3,
+  waiting_client_confirmation: 3,
+  completed: 4,
 };
 
 export function DealStatusStepper({ status }: { status: DealStatus }) {
   const warning =
     status === "dispute_opened" || status === "cancelled" || status === "support_review" || status === "expired";
-  const current = stepIndexByStatus[status] ?? Math.max(0, order.indexOf(status));
+  const current = stepIndexByStatus[status] ?? 0;
 
   if (warning) {
     return (
@@ -56,29 +34,36 @@ export function DealStatusStepper({ status }: { status: DealStatus }) {
   }
 
   return (
-    <div className="grid gap-2 md:grid-cols-7">
-      {steps.map((step, index) => {
+    <ol>
+      {clientDealTimeline.map((label, index) => {
         const done = current >= index;
+        const active = current === index;
         return (
-          <div
-            key={step.status}
-            className={cn(
-              "rounded-xl border p-2.5",
-              done ? "border-[#B6FF3B]/35 bg-[#B6FF3B]/12" : "border-[#E5EAF0] bg-[#F3F5F8]",
-            )}
-          >
+          <li key={label} className="relative flex min-h-12 items-start gap-3 pb-4 last:min-h-0 last:pb-0">
+            {index < clientDealTimeline.length - 1 ? (
+              <span
+                className={cn("absolute bottom-0 left-[11px] top-6 w-px", done ? "bg-[#15BDEB]" : "bg-slate-200")}
+              />
+            ) : null}
             <div
               className={cn(
-                "mb-2 flex h-7 w-7 items-center justify-center rounded-full text-xs font-black",
-                done ? "bg-[#B6FF3B] text-[#0B111A]" : "bg-white text-slate-500",
+                "relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-black",
+                done ? "border-[#15BDEB] bg-[#15BDEB] text-white" : "border-slate-200 bg-white text-slate-400",
               )}
             >
-              {done ? <Check size={16} /> : index + 1}
+              {done ? <Check size={14} /> : index + 1}
             </div>
-            <div className="text-xs font-black leading-snug text-slate-800">{step.label}</div>
-          </div>
+            <div
+              className={cn(
+                "pt-0.5 text-sm",
+                active ? "font-black text-slate-950" : done ? "font-bold text-slate-700" : "font-bold text-slate-400",
+              )}
+            >
+              {label}
+            </div>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
 }

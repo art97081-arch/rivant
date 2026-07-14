@@ -59,8 +59,11 @@ function humanTitle(event: DealEvent) {
   if (event.type === "admin_status_changed") return "Admin manual override";
   if (event.type === "support_review_started") return "Проверка поддержки";
   if (event.type === "status_transition_blocked") return "Переход заблокирован";
-  if (event.type === "status_changed" && event.description.includes("RUB")) return "Статус выплаты обновлен";
   if (event.type === "status_changed" && event.description.includes("получение RUB")) return "Сделка завершена";
+  if (event.type === "status_changed" && event.description.includes("ожидает перевод USDT")) {
+    return "Ожидается перевод USDT";
+  }
+  if (event.type === "status_changed" && event.description.includes("RUB")) return "Статус выплаты обновлен";
   if (event.type === "status_changed" && event.description.includes("USDT")) return "USDT получены";
   if (event.type === "status_changed") return "Статус обновлен";
   return event.title;

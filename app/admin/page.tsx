@@ -16,7 +16,7 @@ import { EventLog } from "@/components/deals/event-log";
 type Filter = "all" | "active" | "completed" | "disputes" | "cancelled" | "support_review";
 type DataSource = "db" | "mock";
 
-const APP_MODE = process.env.NEXT_PUBLIC_APP_MODE ?? "mock";
+const USE_BACKEND = process.env.NEXT_PUBLIC_APP_MODE === "backend";
 
 type AdminApiDeal = {
   id: string;
@@ -77,7 +77,7 @@ function mapAdminApiDeal(apiDeal: AdminApiDeal): Deal {
 }
 
 export default function AdminPage() {
-  const { deals, traders, updateDealStatus, addAdminNote } = useMockStore();
+  const { deals, traders, updateDealStatus, addAdminNote, assignDemoExecutor } = useMockStore();
   const [dbDeals, setDbDeals] = useState<Deal[] | null>(null);
   const [dataSource, setDataSource] = useState<DataSource>("mock");
   const [backendLoading, setBackendLoading] = useState(true);
@@ -90,6 +90,14 @@ export default function AdminPage() {
   const [paymentMethodId, setPaymentMethodId] = useState("");
 
   const loadDbDeals = useCallback(async () => {
+    if (!USE_BACKEND) {
+      setDbDeals(null);
+      setDataSource("mock");
+      setBackendMessage("");
+      setBackendLoading(false);
+      return;
+    }
+
     setBackendLoading(true);
     try {
       const response = await fetch("/api/admin/deals");
@@ -103,16 +111,12 @@ export default function AdminPage() {
       setDbDeals(nextDeals);
       setDataSource("db");
       setBackendMessage("");
-      setSelectedId((current) => (nextDeals.some((deal) => deal.id === current) ? current : nextDeals[0]?.id ?? ""));
+      setSelectedId((current) => (nextDeals.some((deal) => deal.id === current) ? current : (nextDeals[0]?.id ?? "")));
     } catch (caughtError) {
       console.warn("[Rivant admin] backend deals unavailable", caughtError);
       setDbDeals(null);
       setDataSource("mock");
-      setBackendMessage(
-        APP_MODE === "mock"
-          ? "DB admin API недоступен локально, используется mock fallback."
-          : "DB admin API недоступен.",
-      );
+      setBackendMessage("DB admin API недоступен.");
     } finally {
       setBackendLoading(false);
     }
@@ -188,7 +192,7 @@ export default function AdminPage() {
     }
   };
 
-  const assignMerchant = async (dealId: string) => {
+  const assignBackendMerchant = async (dealId: string) => {
     if (dataSource !== "db") return;
 
     setBackendBusy(true);
@@ -215,7 +219,11 @@ export default function AdminPage() {
   };
 
   const traderNameForDeal = (deal: Deal) =>
-    dataSource === "db" ? (deal.traderId === "backend_pending" ? "Не назначен" : `Merchant ${shortId(deal.traderId)}`) : getTrader(deal.traderId, traders).name;
+    dataSource === "db"
+      ? deal.traderId === "backend_pending"
+        ? "Не назначен"
+        : `Merchant ${shortId(deal.traderId)}`
+      : getTrader(deal.traderId, traders).name;
 
   return (
     <div className="space-y-6">
@@ -223,15 +231,26 @@ export default function AdminPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-black text-white">
-              Источник сделок: {dataSource === "db" ? "Supabase DB" : "Mock fallback"}
+              Источник сделок: {dataSource === "db" ? "Backend beta" : "локальный mock store"}
             </div>
             <div className="mt-1 text-sm text-muted">
-              {backendLoading ? "Проверяем DB admin API..." : backendMessage || "DB admin API доступен."}
+              {USE_BACKEND
+                ? backendLoading
+                  ? "Проверяем admin API..."
+                  : backendMessage || "Admin API доступен."
+                : "Действия сохраняются только в браузере и не затрагивают backend."}
             </div>
           </div>
-          <Button size="sm" variant="secondary" onClick={() => void loadDbDeals()} disabled={backendLoading || backendBusy}>
-            Обновить DB
-          </Button>
+          {USE_BACKEND ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void loadDbDeals()}
+              disabled={backendLoading || backendBusy}
+            >
+              Обновить
+            </Button>
+          ) : null}
         </div>
       </Card>
 
@@ -363,11 +382,12 @@ export default function AdminPage() {
             updateDealStatus={updateAdminStatus}
             dataSource={dataSource}
             backendBusy={backendBusy}
+            assignExecutor={() => assignDemoExecutor(selectedDeal.id)}
             merchantId={merchantId}
             setMerchantId={setMerchantId}
             paymentMethodId={paymentMethodId}
             setPaymentMethodId={setPaymentMethodId}
-            assignMerchant={() => void assignMerchant(selectedDeal.id)}
+            assignBackendMerchant={() => void assignBackendMerchant(selectedDeal.id)}
           />
         ) : null}
       </div>
@@ -384,11 +404,12 @@ function DetailPanel({
   updateDealStatus,
   dataSource,
   backendBusy,
+  assignExecutor,
   merchantId,
   setMerchantId,
   paymentMethodId,
   setPaymentMethodId,
-  assignMerchant,
+  assignBackendMerchant,
 }: {
   deal: Deal;
   traderName: string;
@@ -403,11 +424,12 @@ function DetailPanel({
   ) => void;
   dataSource: DataSource;
   backendBusy: boolean;
+  assignExecutor: () => void;
   merchantId: string;
   setMerchantId: (value: string) => void;
   paymentMethodId: string;
   setPaymentMethodId: (value: string) => void;
-  assignMerchant: () => void;
+  assignBackendMerchant: () => void;
 }) {
   const allowedAdminStatuses = getStatusOptionsForActor(deal.status, "admin");
 
@@ -465,7 +487,15 @@ function DetailPanel({
           onClick={() => updateDealStatus(deal.id, "usdt_received", "admin", "Admin confirmed USDT received.")}
           disabled={backendBusy}
         >
-          USDT received
+          Подтвердить USDT
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={assignExecutor}
+          disabled={backendBusy || !["usdt_received", "dispatching_executor"].includes(deal.status)}
+        >
+          Назначить исполнителя
         </Button>
         <Button
           size="sm"
@@ -495,7 +525,7 @@ function DetailPanel({
 
       {dataSource === "db" ? (
         <div className="mt-5 rounded-2xl border border-line bg-white/[0.035] p-4">
-          <div className="text-sm font-black text-white">Назначить merchant</div>
+          <div className="text-sm font-black text-white">Назначить merchant в backend beta</div>
           <label className="mt-3 block">
             <span className="text-xs font-black uppercase tracking-[0.14em] text-muted">Merchant UUID</span>
             <input
@@ -514,7 +544,7 @@ function DetailPanel({
               className="mt-2 h-11 w-full rounded-xl border border-line bg-[#08111f] px-3 text-sm font-bold text-white outline-none focus:border-brand-400"
             />
           </label>
-          <Button className="mt-3 w-full" onClick={assignMerchant} disabled={backendBusy || !merchantId.trim()}>
+          <Button className="mt-3 w-full" onClick={assignBackendMerchant} disabled={backendBusy || !merchantId.trim()}>
             Назначить merchant
           </Button>
         </div>

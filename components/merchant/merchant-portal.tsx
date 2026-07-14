@@ -21,7 +21,9 @@ import {
   X,
 } from "lucide-react";
 import type { Deal, DealStatus, MerchantPaymentMethod, PaymentMethod } from "@/lib/types";
-import { mockAssignedExecutors, paymentMethods } from "@/lib/mock-data";
+import { paymentMethods } from "@/lib/mock-data";
+import { isMerchantQueueStatus } from "@/lib/mock-deals";
+import { mockAssignedExecutors, mockClientPayoutDetails, prototypeMerchantId } from "@/lib/mock-merchants";
 import { useMockStore } from "@/lib/mock-store";
 import { type AppTheme, useTheme } from "@/lib/theme";
 import {
@@ -39,9 +41,8 @@ import { StatusChip } from "@/components/deals/status-chip";
 import { DealChat } from "@/components/deals/deal-chat";
 import { EventLog } from "@/components/deals/event-log";
 
-const merchantId = "trader_1";
 const BETA_MERCHANT_ID = "00000000-0000-0000-0000-000000000002";
-const APP_MODE = process.env.NEXT_PUBLIC_APP_MODE ?? "mock";
+const USE_BACKEND = process.env.NEXT_PUBLIC_APP_MODE === "backend";
 
 type DataSource = "db" | "mock";
 
@@ -140,15 +141,6 @@ function parseThousandsInput(value: string) {
   return digits ? Number(digits) : Number.NaN;
 }
 
-const clientDetails = {
-  maskedName: "Клиент R-58",
-  bank: "Сбербанк",
-  receiver: "А*** П.",
-  account: "•••• 4832",
-  sbpPhone: "+7 ••• •••-42-18",
-  comment: "Без комментария к платежу",
-};
-
 function isKnownEventType(value: string): value is Deal["events"][number]["type"] {
   return [
     "deal_created",
@@ -224,9 +216,7 @@ function mapMerchantApiDeal(apiDeal: MerchantApiDeal): MerchantUiDeal {
       const type = isKnownEventType(event.eventType) ? event.eventType : "status_changed";
       const title = typeof event.payload.title === "string" ? event.payload.title : eventTitle(type);
       const description =
-        typeof event.payload.description === "string"
-          ? event.payload.description
-          : `Backend event ${event.eventType}.`;
+        typeof event.payload.description === "string" ? event.payload.description : `Backend event ${event.eventType}.`;
 
       return {
         id: event.id,
@@ -246,7 +236,7 @@ function mapMerchantApiDeal(apiDeal: MerchantApiDeal): MerchantUiDeal {
 
 function clientDetailsForDeal(deal: Deal) {
   const paymentDetails = (deal as MerchantUiDeal).backendPaymentDetails;
-  if (!paymentDetails?.revealed) return clientDetails;
+  if (!paymentDetails?.revealed) return mockClientPayoutDetails;
 
   return {
     maskedName: `Клиент ${shortId(paymentDetails.clientId)}`,
@@ -388,7 +378,7 @@ const merchantProfile = {
 
 function useMerchantData() {
   const store = useMockStore();
-  const merchant = store.traders.find((item) => item.id === merchantId) ?? store.traders[0]!;
+  const merchant = store.traders.find((item) => item.id === prototypeMerchantId) ?? store.traders[0]!;
   const [dbDeals, setDbDeals] = useState<MerchantUiDeal[] | null>(null);
   const [dataSource, setDataSource] = useState<DataSource>("mock");
   const [backendLoading, setBackendLoading] = useState(true);
@@ -396,6 +386,14 @@ function useMerchantData() {
   const [backendMessage, setBackendMessage] = useState("");
 
   const loadMerchantDeals = useCallback(async () => {
+    if (!USE_BACKEND) {
+      setDbDeals(null);
+      setDataSource("mock");
+      setBackendMessage("");
+      setBackendLoading(false);
+      return;
+    }
+
     setBackendLoading(true);
     try {
       const response = await fetch("/api/merchant/deals", {
@@ -416,11 +414,7 @@ function useMerchantData() {
       console.warn("[Rivant merchant] backend deals unavailable", caughtError);
       setDbDeals(null);
       setDataSource("mock");
-      setBackendMessage(
-        APP_MODE === "mock"
-          ? "DB merchant API недоступен локально, используется mock fallback."
-          : "DB merchant API недоступен.",
-      );
+      setBackendMessage("DB merchant API недоступен.");
     } finally {
       setBackendLoading(false);
     }
@@ -512,7 +506,10 @@ function useMerchantData() {
     [dataSource, store],
   );
 
-  const deals = dataSource === "db" && dbDeals ? dbDeals : store.deals.filter((deal) => deal.traderId === merchant.id);
+  const deals =
+    dataSource === "db" && dbDeals
+      ? dbDeals
+      : store.deals.filter((deal) => deal.traderId === merchant.id && isMerchantQueueStatus(deal.status));
   const methods = store.merchantPaymentMethods.filter((method) => method.merchantId === merchant.id);
   const completed = deals.filter((deal) => deal.status === "completed");
   const active = deals.filter((deal) => isActiveStatus(deal.status));
@@ -609,18 +606,20 @@ export function MerchantDashboard() {
               <div className="merchant-panel-actions">
                 <span className="merchant-count-pill">{waitingMe.length}</span>
                 <button className="merchant-filter-button">Фильтры</button>
-                <button
-                  className="merchant-refresh-button"
-                  onClick={() => void loadMerchantDeals()}
-                  disabled={backendLoading || backendBusy}
-                >
-                  ↻
-                </button>
+                {USE_BACKEND ? (
+                  <button
+                    className="merchant-refresh-button"
+                    onClick={() => void loadMerchantDeals()}
+                    disabled={backendLoading || backendBusy}
+                  >
+                    ↻
+                  </button>
+                ) : null}
               </div>
             }
           >
             <div className="mb-3 text-xs font-bold text-slate-500">
-              Источник: {dataSource === "db" ? "Supabase DB" : "Mock fallback"}
+              Источник: {dataSource === "db" ? "Backend beta" : "локальный mock store"}
               {backendMessage ? ` · ${backendMessage}` : ""}
             </div>
             <MerchantDealTable
@@ -646,7 +645,8 @@ export function MerchantDashboard() {
 }
 
 export function MerchantRequestsPage() {
-  const { merchantDeals, merchantAcceptDeal, merchantMarkPaid, openDispute, cancelDeal, backendBusy } = useMerchantData();
+  const { merchantDeals, merchantAcceptDeal, merchantMarkPaid, openDispute, cancelDeal, backendBusy } =
+    useMerchantData();
   const [tab, setTab] = useState<OrdersTab>("all");
   const tabs: { key: OrdersTab; label: string }[] = [
     { key: "all", label: "Все" },
@@ -825,18 +825,18 @@ export function MerchantDealRoom({ id }: { id: string }) {
                 ) : null}
               </div>
               <div className="merchant-action-stack">
-                  {canAccept ? (
-                    <>
-                      <Button onClick={() => void merchantAcceptDeal(activeDeal.id)} disabled={backendBusy}>
-                        Принять заявку
+                {canAccept ? (
+                  <>
+                    <Button onClick={() => void merchantAcceptDeal(activeDeal.id)} disabled={backendBusy}>
+                      Принять заявку
+                    </Button>
+                    {activeDeal.status === "executor_assigned" && dataSource !== "db" ? (
+                      <Button variant="danger" onClick={() => cancelDeal(activeDeal.id, "trader")}>
+                        Отклонить
                       </Button>
-                      {activeDeal.status === "executor_assigned" && dataSource !== "db" ? (
-                        <Button variant="danger" onClick={() => cancelDeal(activeDeal.id, "trader")}>
-                          Отклонить
-                        </Button>
-                      ) : null}
-                    </>
-                  ) : null}
+                    ) : null}
+                  </>
+                ) : null}
                 {canPay ? (
                   <Button variant="success" onClick={() => void merchantMarkPaid(activeDeal.id)} disabled={backendBusy}>
                     RUB отправлены
@@ -862,10 +862,18 @@ export function MerchantDealRoom({ id }: { id: string }) {
                   <Upload size={16} />
                   Загрузить чек
                 </Button>
-                <Button variant="secondary" onClick={() => markSupportReview(activeDeal.id)} disabled={dataSource === "db"}>
+                <Button
+                  variant="secondary"
+                  onClick={() => markSupportReview(activeDeal.id)}
+                  disabled={dataSource === "db"}
+                >
                   Передать в поддержку
                 </Button>
-                <Button variant="danger" onClick={() => openDispute(activeDeal.id, "trader")} disabled={dataSource === "db"}>
+                <Button
+                  variant="danger"
+                  onClick={() => openDispute(activeDeal.id, "trader")}
+                  disabled={dataSource === "db"}
+                >
                   Открыть спор
                 </Button>
               </div>

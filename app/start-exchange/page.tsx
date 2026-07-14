@@ -7,7 +7,7 @@ import { useMockStore } from "@/lib/mock-store";
 import type { DealStatus, PaymentMethod, UsdtNetwork } from "@/lib/types";
 
 const BETA_CLIENT_ID = "00000000-0000-0000-0000-000000000001";
-const APP_MODE = process.env.NEXT_PUBLIC_APP_MODE ?? "mock";
+const USE_BACKEND = process.env.NEXT_PUBLIC_APP_MODE === "backend";
 const validNetworks = new Set<UsdtNetwork>(["TRC20", "ERC20", "BEP20"]);
 
 type ApiDealResponse = {
@@ -113,6 +113,12 @@ export default function StartExchangePage() {
 
       login("client");
 
+      if (!USE_BACKEND) {
+        const deal = createDeal({ usdtAmount, network, paymentMethod });
+        window.location.replace(`/deal/${deal.id}`);
+        return;
+      }
+
       void createBackendDeal({ usdtAmount, network, paymentMethod, bank })
         .then((backendDeal) => {
           const deal = createDeal({
@@ -136,17 +142,7 @@ export default function StartExchangePage() {
         })
         .catch((caughtError) => {
           console.warn("[Rivant beta] backend deal API unavailable", caughtError);
-
-          if (APP_MODE !== "mock") {
-            throw caughtError;
-          }
-
-          const deal = createDeal({ usdtAmount, network, paymentMethod });
-          if (!deal?.id) {
-            throw new Error("Deal was not created");
-          }
-
-          window.location.replace(`/deal/${deal.id}`);
+          throw caughtError;
         })
         .catch((caughtError) => {
           console.error("[Rivant preview] failed to start exchange route", caughtError);
@@ -175,9 +171,7 @@ export default function StartExchangePage() {
         ) : (
           <>
             <h1 className="text-xl font-black text-slate-950">Создаем заявку...</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
-              Создаем сделку и открываем Deal Room.
-            </p>
+            <p className="mt-3 text-sm leading-6 text-slate-600">Создаем сделку и открываем Deal Room.</p>
           </>
         )}
       </div>

@@ -31,7 +31,7 @@ export function advanceClientSentUsdt(dealId: string): DemoFlowTransition {
     dealId,
     status: "usdt_received",
     actor: "client",
-    description: "Клиент отметил перевод USDT. USDT получен Rivant, назначение исполнителя готово к принятию.",
+    description: "Клиент отметил перевод. Rivant получил USDT и автоматически назначил обезличенного исполнителя.",
   };
 }
 

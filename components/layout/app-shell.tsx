@@ -7,7 +7,6 @@ import {
   BadgeCheck,
   BarChart3,
   Bell,
-  ChevronDown,
   CircleDollarSign,
   Clock3,
   Copy,
@@ -46,6 +45,7 @@ const merchantHeaderNotifications = [
 ];
 
 const merchantUnreadNotificationCount = 7;
+const SHOW_DEMO_CONTROLS = process.env.NEXT_PUBLIC_SHOW_DEMO_CONTROLS === "true";
 
 function zoneForPath(pathname: string) {
   if (pathname.startsWith("/admin")) return "admin";
@@ -100,11 +100,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     markMerchantProofUploaded,
     clientConfirmRubReceived,
     resetDemoDealFlow,
-    resetMockState,
   } = useMockStore();
   const { theme, toggleTheme } = useTheme();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [mobileDemoOpen, setMobileDemoOpen] = useState(false);
   const zone = zoneForPath(pathname);
 
   if (pathname === "/beta-access") return children;
@@ -157,7 +155,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="absolute -right-20 -top-28 h-64 w-64 rounded-full bg-[#15BDEB]/16 blur-3xl" />
               <div className="absolute left-1/2 top-0 h-20 w-80 -translate-x-1/2 rounded-full bg-[#B6FF3B]/10 blur-3xl" />
             </div>
-            <div className="rivant-client-header-inner relative grid grid-cols-[1fr_auto] items-center gap-3 xl:grid-cols-[220px_1fr_220px]">
+            <div className="rivant-client-header-inner relative grid grid-cols-[1fr_auto] items-center gap-3 xl:grid-cols-[190px_minmax(500px,720px)_minmax(280px,1fr)]">
               <Link
                 href="/"
                 className="inline-flex items-center gap-3 pl-1 text-xl font-black tracking-[0.48em] text-white"
@@ -190,12 +188,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 })}
               </nav>
               <div className="rivant-client-actions flex flex-wrap items-center justify-end gap-2">
-                <PreviewRoleSwitch
-                  currentRole={authState.user?.role}
-                  onRoleChange={login}
-                  onReset={resetMockState}
-                  compact
-                />
                 {authState.isAuthenticated ? (
                   <>
                     <Link
@@ -224,11 +216,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </div>
             </div>
-            <MobileTopBar
-              currentRole={authState.user?.role}
-              onOpenDemo={() => setMobileDemoOpen(true)}
-              dark
-            />
+            <MobileTopBar dark />
           </header>
           <main
             className={cn(
@@ -236,37 +224,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               pathname === "/" ? "max-w-none" : "max-w-[1320px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7",
             )}
           >
-            <PreviewDemoPanel
-              currentRole={authState.user?.role}
-              deals={deals}
-              lastDealId={lastDealId}
-              onRoleChange={login}
-              onCreateDeal={createDemoDeal}
-              onClientSentUsdt={advanceClientSentUsdt}
-              onMerchantAccept={merchantAcceptDemoDeal}
-              onMerchantRubSent={merchantMarkRubSent}
-              onMerchantProof={markMerchantProofUploaded}
-              onClientConfirm={clientConfirmRubReceived}
-              onReset={resetDemoDealFlow}
-              onNavigate={router.push}
-              compact={pathname === "/"}
-            />
+            {SHOW_DEMO_CONTROLS ? (
+              <PreviewDemoPanel
+                currentRole={authState.user?.role}
+                deals={deals}
+                lastDealId={lastDealId}
+                onRoleChange={login}
+                onCreateDeal={createDemoDeal}
+                onClientSentUsdt={advanceClientSentUsdt}
+                onMerchantAccept={merchantAcceptDemoDeal}
+                onMerchantRubSent={merchantMarkRubSent}
+                onMerchantProof={markMerchantProofUploaded}
+                onClientConfirm={clientConfirmRubReceived}
+                onReset={resetDemoDealFlow}
+                onNavigate={router.push}
+                compact={pathname === "/"}
+              />
+            ) : null}
             {children}
           </main>
           <MobileBottomNav pathname={pathname} items={mobileNavItems} />
-          <MobileDemoSheet
-            open={mobileDemoOpen}
-            currentRole={authState.user?.role}
-            onRoleChange={(role) => {
-              login(role);
-              setMobileDemoOpen(false);
-            }}
-            onReset={() => {
-              resetMockState();
-              setMobileDemoOpen(false);
-            }}
-            onClose={() => setMobileDemoOpen(false)}
-          />
         </div>
       </div>
     );
@@ -280,9 +257,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       data-theme={zone === "merchant" ? theme : undefined}
     >
-      {zone === "merchant" ? (
-        <MobileTopBar currentRole={authState.user?.role} onOpenDemo={() => setMobileDemoOpen(true)} />
-      ) : null}
+      {zone === "merchant" ? <MobileTopBar /> : null}
       <aside className="merchant-aside border-b border-line px-3 py-5 backdrop-blur-xl lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <Link
           href={zone === "merchant" ? "/merchant" : zone === "admin" ? "/admin" : "/"}
@@ -348,9 +323,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : null}
             </div>
             <div className="merchant-top-right flex items-center gap-4 text-xs font-bold">
-              {zone === "merchant" ? (
-                <PreviewRoleSwitch currentRole={authState.user?.role} onRoleChange={login} onReset={resetMockState} />
-              ) : null}
               {zone === "merchant" ? (
                 <span className="merchant-online-status inline-flex items-center gap-2 text-sm font-black">
                   <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
@@ -445,7 +417,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        {zone === "merchant" ? (
+        {zone === "merchant" && SHOW_DEMO_CONTROLS ? (
           <div className="px-5 pt-5">
             <PreviewDemoPanel
               currentRole={authState.user?.role}
@@ -466,46 +438,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : null}
         <main className="merchant-main mx-auto w-full px-5 py-5">{children}</main>
       </div>
-      {zone === "merchant" ? (
-        <>
-          <MobileBottomNav pathname={pathname} items={mobileNavItems} merchant />
-          <MobileDemoSheet
-            open={mobileDemoOpen}
-            currentRole={authState.user?.role}
-            onRoleChange={(role) => {
-              login(role);
-              setMobileDemoOpen(false);
-            }}
-            onReset={() => {
-              resetMockState();
-              setMobileDemoOpen(false);
-            }}
-            onClose={() => setMobileDemoOpen(false)}
-          />
-        </>
-      ) : null}
+      {zone === "merchant" ? <MobileBottomNav pathname={pathname} items={mobileNavItems} merchant /> : null}
     </div>
   );
 }
 
-function MobileTopBar({
-  currentRole,
-  onOpenDemo,
-  dark = false,
-}: {
-  currentRole?: MockRole;
-  onOpenDemo: () => void;
-  dark?: boolean;
-}) {
+function MobileTopBar({ dark = false }: { dark?: boolean }) {
   return (
     <div className={cn("mobile-top-bar", dark && "is-dark")}>
       <Link href="/" className="mobile-brand" aria-label="Rivant">
         Rivant
       </Link>
-      <button type="button" className="mobile-demo-trigger" onClick={onOpenDemo}>
-        <span>{currentRole === "merchant" ? "Исполнитель" : "Клиент"}</span>
-        <ChevronDown size={16} />
-      </button>
     </div>
   );
 }
@@ -522,7 +465,8 @@ function MobileBottomNav({
   return (
     <nav className={cn("mobile-bottom-nav", merchant && "is-merchant")} aria-label="Основная навигация">
       {items.map((item) => {
-        const active = isNavItemActive(pathname, item.href) || (item.href === "/orders" && pathname.startsWith("/deal"));
+        const active =
+          isNavItemActive(pathname, item.href) || (item.href === "/orders" && pathname.startsWith("/deal"));
         return (
           <Link key={`${item.href}-${item.label}`} href={item.href} className={cn(active && "active")}>
             <item.icon size={19} />
@@ -531,57 +475,6 @@ function MobileBottomNav({
         );
       })}
     </nav>
-  );
-}
-
-function MobileDemoSheet({
-  open,
-  currentRole,
-  onRoleChange,
-  onReset,
-  onClose,
-}: {
-  open: boolean;
-  currentRole?: MockRole;
-  onRoleChange: (role: MockRole) => void;
-  onReset: () => void;
-  onClose: () => void;
-}) {
-  if (!open) return null;
-
-  return (
-    <div className="mobile-sheet-backdrop">
-      <button type="button" className="mobile-sheet-scrim" aria-label="Закрыть демо-режим" onClick={onClose} />
-      <section
-        className="mobile-demo-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Демонстрационный режим"
-      >
-        <div className="mobile-sheet-handle" />
-        <h2>Демо-режим</h2>
-        <p>Демонстрационный режим. Данные хранятся в браузере.</p>
-        <div className="mobile-sheet-actions">
-          <button
-            type="button"
-            className={cn(currentRole === "client" && "active")}
-            onClick={() => onRoleChange("client")}
-          >
-            Смотреть как клиент
-          </button>
-          <button
-            type="button"
-            className={cn(currentRole === "merchant" && "active")}
-            onClick={() => onRoleChange("merchant")}
-          >
-            Смотреть как исполнитель
-          </button>
-          <button type="button" className="danger" onClick={onReset}>
-            Сбросить demo-данные
-          </button>
-        </div>
-      </section>
-    </div>
   );
 }
 
@@ -608,70 +501,6 @@ function MockRoleGate({ role, onEnter }: { role: MockRole; onEnter: () => void }
           {isAdmin ? "Войти как admin" : "Включить режим исполнителя"}
         </button>
       </section>
-    </div>
-  );
-}
-
-function PreviewRoleSwitch({
-  currentRole,
-  onRoleChange,
-  onReset,
-  compact = false,
-}: {
-  currentRole?: MockRole;
-  onRoleChange: (role: MockRole) => void;
-  onReset: () => void;
-  compact?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "preview-role-switch flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-black",
-        compact ? "border-white/12 bg-white/[0.08] text-white" : "border-[#dbe3ec] bg-white text-slate-700",
-      )}
-      aria-label="Режим просмотра"
-    >
-      <span className={compact ? "text-slate-300" : "hidden text-slate-500 xl:inline"}>
-        Демонстрационный режим
-      </span>
-      <button
-        type="button"
-        onClick={() => onRoleChange("client")}
-        className={cn(
-          "rounded-full px-2.5 py-1 transition",
-          currentRole === "client"
-            ? "bg-[#B6FF3B] text-[#07101D]"
-            : compact
-              ? "text-slate-200 hover:bg-white/10"
-              : "text-slate-500 hover:bg-slate-100",
-        )}
-      >
-        Клиент
-      </button>
-      <button
-        type="button"
-        onClick={() => onRoleChange("merchant")}
-        className={cn(
-          "rounded-full px-2.5 py-1 transition",
-          currentRole === "merchant"
-            ? "bg-[#15BDEB] text-[#06111D]"
-            : compact
-              ? "text-slate-200 hover:bg-white/10"
-              : "text-slate-500 hover:bg-slate-100",
-        )}
-      >
-        Исполнитель
-      </button>
-      <button
-        type="button"
-        onClick={onReset}
-        className={cn(
-          "rounded-full px-2.5 py-1 transition",
-          compact ? "text-slate-300 hover:bg-white/10 hover:text-white" : "text-slate-500 hover:bg-slate-100",
-        )}
-      >
-        Сбросить demo-данные
-      </button>
     </div>
   );
 }
@@ -714,15 +543,11 @@ function PreviewDemoPanel({
         activeDeal.status,
       )
     : false;
-  const canMerchantAccept = activeDeal
-    ? ["executor_assigned", "usdt_received"].includes(activeDeal.status)
-    : false;
+  const canMerchantAccept = activeDeal ? ["executor_assigned", "usdt_received"].includes(activeDeal.status) : false;
   const canMerchantPay = activeDeal ? activeDeal.status === "rub_payout_in_progress" : false;
   const proofIsUploaded = activeDeal?.events.some((event) => event.type === "merchant_uploaded_proof") ?? false;
   const canUploadProof = activeDeal ? !proofIsUploaded && activeDeal.status === "rub_sent" : false;
-  const canClientConfirm = activeDeal
-    ? ["rub_sent", "waiting_client_confirmation"].includes(activeDeal.status)
-    : false;
+  const canClientConfirm = activeDeal ? ["rub_sent", "waiting_client_confirmation"].includes(activeDeal.status) : false;
 
   const openClientDeal = () => {
     if (!dealId) return;
@@ -746,7 +571,8 @@ function PreviewDemoPanel({
             {demoFlowInstruction}
           </p>
           <p className={cn("mt-1 text-xs", merchantSurface ? "text-slate-400" : "text-slate-400")}>
-            Текущий режим: {currentRole === "merchant" ? "Исполнитель" : currentRole === "client" ? "Клиент" : "не выбран"}
+            Текущий режим:{" "}
+            {currentRole === "merchant" ? "Исполнитель" : currentRole === "client" ? "Клиент" : "не выбран"}
             {dealId ? ` · сделка ${dealId}` : ""}
           </p>
         </div>
