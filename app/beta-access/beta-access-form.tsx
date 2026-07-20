@@ -8,13 +8,21 @@ import { Button } from "@/components/ui/button";
 
 export function BetaAccessForm() {
   const router = useRouter();
-  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+
+    const formData = new FormData(event.currentTarget);
+    const code = String(formData.get("code") ?? "").trim();
+
+    if (!code) {
+      setError("Введите код доступа.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -50,8 +58,6 @@ export function BetaAccessForm() {
           autoComplete="current-password"
           required
           maxLength={256}
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
           className="h-12 rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-[#15BDEB] focus:ring-4 focus:ring-[#15BDEB]/15"
           placeholder="Введите beta-код"
           aria-describedby={error ? "beta-access-error" : undefined}
@@ -60,12 +66,16 @@ export function BetaAccessForm() {
       </label>
 
       {error ? (
-        <p id="beta-access-error" role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+        <p
+          id="beta-access-error"
+          role="alert"
+          className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
+        >
           {error}
         </p>
       ) : null}
 
-      <Button type="submit" disabled={isSubmitting || !code} className="w-full">
+      <Button type="submit" disabled={isSubmitting} className="w-full">
         <LockKeyhole size={17} />
         {isSubmitting ? "Проверяем…" : "Войти в закрытую beta"}
       </Button>
