@@ -14,6 +14,37 @@ export type DealStatus =
   | "cancelled"
   | "expired";
 
+export type CanonicalDealStatus =
+  | "waiting_for_usdt"
+  | "client_reported_usdt_sent"
+  | "usdt_received"
+  | "executor_assigned"
+  | "executor_accepted"
+  | "rub_payout_in_progress"
+  | "rub_sent"
+  | "usdt_release_pending"
+  | "support_review"
+  | "completed"
+  | "cancelled"
+  | "expired";
+
+export type LegacyDealStatus =
+  | "rate_locked"
+  | "dispatching_executor"
+  | "waiting_client_confirmation"
+  | "dispute_opened";
+
+/** Database vocabulary after deal-flow v2. DealStatus remains the API/UI v0 compatibility type. */
+export type DealLifecycleStatus = CanonicalDealStatus | LegacyDealStatus;
+
+export type DealPayoutPlanStatus = "draft" | "locked" | "fully_sent" | "cancelled";
+
+export type DealPayoutProofStatus = "not_provided" | "reference_provided" | "file_uploaded" | "verified" | "rejected";
+
+export type DealSupportReason = "payment_delayed" | "partial_payment" | "payment_not_found" | "wrong_amount" | "other";
+
+export type DealSupportCaseStatus = "open" | "in_review" | "resolved" | "rejected";
+
 export type PaymentMethod = {
   id: string;
   name: string;
@@ -35,6 +66,11 @@ export type AuthState = {
 };
 
 export type RiskFlag = "sla_overdue" | "large_amount" | "trader_delay" | "client_dispute" | "support_review";
+
+/** API/UI v0 event actor. SQL v2 additionally accepts support. */
+export type DealEventActor = "client" | "trader" | "admin" | "system";
+
+export type DealLifecycleActor = DealEventActor | "support";
 
 export type DealEvent = {
   id: string;
@@ -61,11 +97,73 @@ export type DealEvent = {
     | "merchant_uploaded_proof"
     | "support_review_started"
     | "deal_completed"
-    | "deal_cancelled";
+    | "deal_cancelled"
+    | "client_reported_usdt_sent"
+    | "admin_confirmed_usdt_received"
+    | "executor_started_payout"
+    | "payout_plan_created"
+    | "payout_plan_locked"
+    | "payout_part_sent"
+    | "payout_proof_added"
+    | "fiat_marked_sent"
+    | "support_requested"
+    | "support_resolved"
+    | "usdt_release_ready"
+    | "admin_released_usdt"
+    | "executor_confirmed_usdt_received"
+    | "sla_overdue";
   title: string;
   description: string;
   createdAt: string;
-  actor: "client" | "trader" | "admin" | "system";
+  actor: DealEventActor;
+};
+
+export type DealPayoutPlan = {
+  id: string;
+  dealId: string;
+  merchantId: string;
+  partsCount: 1 | 2 | 3;
+  totalRubAmount: number;
+  status: DealPayoutPlanStatus;
+  createdAt: string;
+  updatedAt: string;
+  lockedAt?: string;
+  completedAt?: string;
+  metadata: Record<string, unknown>;
+};
+
+export type DealPayoutPart = {
+  id: string;
+  planId: string;
+  dealId: string;
+  merchantId: string;
+  sequenceNo: 1 | 2 | 3;
+  amountRub: number;
+  methodType: string;
+  bankName?: string;
+  proofUrl?: string;
+  proofReference?: string;
+  proofStatus: DealPayoutProofStatus;
+  sentAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  metadata: Record<string, unknown>;
+};
+
+export type DealSupportCase = {
+  id: string;
+  dealId: string;
+  openedByType: "client" | "merchant" | "admin" | "support" | "system";
+  openedById?: string;
+  reason: DealSupportReason;
+  comment?: string;
+  evidenceUrls: string[];
+  status: DealSupportCaseStatus;
+  resolution?: string;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+  metadata: Record<string, unknown>;
 };
 
 export type AdminNote = {

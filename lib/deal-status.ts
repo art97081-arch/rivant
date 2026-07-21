@@ -1,6 +1,107 @@
-import type { DealEvent, DealStatus } from "@/lib/types";
+import type { CanonicalDealStatus, DealEvent, DealLifecycleActor, DealStatus } from "@/lib/types";
 
 export type DealActor = DealEvent["actor"];
+
+export type DealTransitionActor = DealLifecycleActor;
+
+export const canonicalDealStatusCodes = [
+  "waiting_for_usdt",
+  "client_reported_usdt_sent",
+  "usdt_received",
+  "executor_assigned",
+  "executor_accepted",
+  "rub_payout_in_progress",
+  "rub_sent",
+  "usdt_release_pending",
+  "support_review",
+  "completed",
+  "cancelled",
+  "expired",
+] as const satisfies readonly CanonicalDealStatus[];
+
+export const legacyDealStatusMapping = {
+  rate_locked: "waiting_for_usdt",
+  dispatching_executor: "usdt_received",
+  waiting_client_confirmation: "rub_sent",
+  dispute_opened: "support_review",
+  created: "waiting_for_usdt",
+  trader_selected: "executor_assigned",
+  waiting_for_trader_acceptance: "executor_assigned",
+  waiting_for_client_transfer: "waiting_for_usdt",
+  client_marked_paid: "client_reported_usdt_sent",
+  trader_confirming_payment: "client_reported_usdt_sent",
+  merchant_assigned: "executor_assigned",
+  merchant_accepted: "executor_accepted",
+} as const satisfies Record<string, CanonicalDealStatus>;
+
+type DealTransitionV2 = {
+  to: CanonicalDealStatus;
+  actors: readonly DealTransitionActor[];
+};
+
+/**
+ * Canonical backend transition matrix for deal-flow v2.
+ * Cross-row guards (assigned merchant, payout-plan completion, open support case)
+ * must additionally be checked transactionally by the backend/RPC.
+ */
+export const dealTransitionMatrixV2: Record<CanonicalDealStatus, readonly DealTransitionV2[]> = {
+  waiting_for_usdt: [
+    { to: "client_reported_usdt_sent", actors: ["client"] },
+    { to: "cancelled", actors: ["client", "admin", "support"] },
+    { to: "expired", actors: ["system"] },
+  ],
+  client_reported_usdt_sent: [
+    { to: "usdt_received", actors: ["admin", "system"] },
+    { to: "support_review", actors: ["admin", "support"] },
+    { to: "cancelled", actors: ["admin", "support"] },
+  ],
+  usdt_received: [
+    { to: "executor_assigned", actors: ["admin", "system"] },
+    { to: "support_review", actors: ["admin", "support"] },
+  ],
+  executor_assigned: [
+    { to: "executor_accepted", actors: ["trader"] },
+    { to: "support_review", actors: ["admin", "support"] },
+  ],
+  executor_accepted: [
+    { to: "rub_payout_in_progress", actors: ["trader"] },
+    { to: "support_review", actors: ["admin", "support"] },
+  ],
+  rub_payout_in_progress: [
+    { to: "rub_sent", actors: ["trader"] },
+    { to: "support_review", actors: ["client", "admin", "support"] },
+  ],
+  rub_sent: [
+    { to: "usdt_release_pending", actors: ["client"] },
+    { to: "support_review", actors: ["client", "admin", "support"] },
+  ],
+  usdt_release_pending: [
+    { to: "completed", actors: ["admin"] },
+    { to: "support_review", actors: ["admin", "support"] },
+  ],
+  support_review: [
+    { to: "rub_payout_in_progress", actors: ["admin", "support"] },
+    { to: "rub_sent", actors: ["admin", "support"] },
+    { to: "usdt_release_pending", actors: ["admin", "support"] },
+    { to: "cancelled", actors: ["admin", "support"] },
+  ],
+  completed: [],
+  cancelled: [],
+  expired: [],
+};
+
+export function getAllowedDealTransitionsV2(status: CanonicalDealStatus, actor: DealTransitionActor) {
+  return dealTransitionMatrixV2[status].filter((transition) => transition.actors.includes(actor));
+}
+
+export function canTransitionDealStatusV2(
+  from: CanonicalDealStatus,
+  to: CanonicalDealStatus,
+  actor: DealTransitionActor,
+) {
+  if (from === to) return false;
+  return getAllowedDealTransitionsV2(from, actor).some((transition) => transition.to === to);
+}
 
 export type DealStatusMeta = {
   code: DealStatus;
@@ -235,9 +336,10 @@ export const dealStatuses = [
 
 export const dealStatusCodes = dealStatuses.map((status) => status.code);
 
-export const dealStatusByCode = Object.fromEntries(
-  dealStatuses.map((status) => [status.code, status]),
-) as Record<DealStatus, DealStatusMeta>;
+export const dealStatusByCode = Object.fromEntries(dealStatuses.map((status) => [status.code, status])) as Record<
+  DealStatus,
+  DealStatusMeta
+>;
 
 export const statusLabels: Record<DealStatus, string> = Object.fromEntries(
   dealStatuses.map((status) => [status.code, status.clientLabel]),
