@@ -2,58 +2,47 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BadgeCheck,
   BarChart3,
-  Bell,
   CircleDollarSign,
   Clock3,
-  Copy,
   Headphones,
   LayoutDashboard,
   ListChecks,
+  Menu,
   MessageSquareWarning,
-  Moon,
-  RadioTower,
   Settings,
   ShieldAlert,
-  Sun,
-  ToggleLeft,
-  ToggleRight,
   UserCircle,
   WalletCards,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { demoFlowInstruction } from "@/lib/demo-flow";
 import { useMockStore } from "@/lib/mock-store";
-import { useTheme } from "@/lib/theme";
 import type { Deal, MockRole } from "@/lib/types";
 
 type NavItem = {
   href: string;
   label: string;
-  icon: React.ComponentType<{ size?: number }>;
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
   disabled?: boolean;
 };
 
-const merchantHeaderNotifications = [
-  { id: "h1", title: "Новый спор по заявке", text: "RVNT-250518-5A1F", time: "2 мин", tone: "red" },
-  { id: "h2", title: "Дедлайн через 30 минут", text: "RVNT-250518-9F8A", time: "5 мин", tone: "amber" },
-  { id: "h3", title: "Выплата выполнена", text: "RVNT-250518-8G7H", time: "18 мин", tone: "blue" },
-  { id: "h4", title: "Заявка завершена", text: "RVNT-250518-0J1K", time: "32 мин", tone: "green" },
-];
-
-const merchantUnreadNotificationCount = 7;
 const SHOW_DEMO_CONTROLS = process.env.NEXT_PUBLIC_SHOW_DEMO_CONTROLS === "true";
+const IS_EXPLICIT_MOCK_MODE = process.env.NEXT_PUBLIC_APP_MODE === "mock";
 
 function zoneForPath(pathname: string) {
+  if (pathname.startsWith("/support-center")) return "support";
   if (pathname.startsWith("/admin")) return "admin";
   if (pathname.startsWith("/merchant")) return "merchant";
   return "client";
 }
 
 function titleForPath(pathname: string) {
+  if (pathname.startsWith("/support-center")) return "Support Center";
   if (pathname.startsWith("/offers") || pathname.startsWith("/traders")) return "Автоматическое назначение";
   if (pathname.startsWith("/feed")) return "Лента сделок";
   if (pathname.startsWith("/orders") || pathname.startsWith("/deal")) return "Мои сделки";
@@ -71,13 +60,16 @@ function titleForPath(pathname: string) {
   if (pathname.startsWith("/merchant/analytics")) return "Аналитика";
   if (pathname.startsWith("/merchant/profile")) return "Профиль";
   if (pathname.startsWith("/merchant/settings")) return "Настройки";
-  if (pathname.startsWith("/merchant")) return "Merchant Portal";
-  if (pathname.startsWith("/admin")) return "Центр управления";
+  if (pathname.startsWith("/merchant")) return "Панель мерчанта";
+  if (pathname.startsWith("/admin/support")) return "Обращения";
+  if (pathname.startsWith("/admin/deals")) return "Сделки";
+  if (pathname.startsWith("/admin/overdue")) return "Просрочки";
+  if (pathname.startsWith("/admin")) return "Control Center";
   return "Обмен";
 }
 
 function isNavItemActive(pathname: string, href: string) {
-  if (href === "/" || href === "/merchant" || href === "/admin") {
+  if (href === "/" || href === "/merchant" || href === "/admin" || href === "/support-center") {
     return pathname === href;
   }
 
@@ -101,16 +93,70 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     clientConfirmRubReceived,
     resetDemoDealFlow,
   } = useMockStore();
-  const { theme, toggleTheme } = useTheme();
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [clientMenuOpen, setClientMenuOpen] = useState(false);
+  const clientMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const clientMenuRef = useRef<HTMLElement>(null);
   const zone = zoneForPath(pathname);
+
+  useEffect(() => {
+    setClientMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!clientMenuOpen) return;
+
+    const menu = clientMenuRef.current;
+    const menuTrigger = clientMenuTriggerRef.current;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    menu?.querySelector<HTMLElement>("[data-drawer-initial-focus]")?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setClientMenuOpen(false);
+        return;
+      }
+
+      if (event.key !== "Tab" || !menu) return;
+
+      const focusableElements = Array.from(
+        menu.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      );
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements.at(-1);
+      if (!firstElement || !lastElement) return;
+
+      if (!menu.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? lastElement : firstElement).focus();
+        return;
+      }
+
+      if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousBodyOverflow;
+      menuTrigger?.focus();
+    };
+  }, [clientMenuOpen]);
 
   if (pathname === "/beta-access") return children;
 
   const clientTabs: NavItem[] = [
     { href: "/", label: "Обмен", icon: CircleDollarSign },
-    { href: "/orders", label: "Мои сделки", icon: Clock3 },
-    { href: "/aml", label: "AML Check", icon: ShieldAlert },
+    { href: "/orders", label: "Сделки", icon: Clock3 },
+    { href: "/aml", label: "AML", icon: ShieldAlert },
     { href: "/support", label: "Поддержка", icon: Headphones },
   ];
   const merchantNav: NavItem[] = [
@@ -123,26 +169,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/merchant/profile", label: "Профиль", icon: UserCircle },
     { href: "/merchant/settings", label: "Настройки", icon: Settings },
   ];
-  const adminNav: NavItem[] = [{ href: "/admin", label: "Управление", icon: ShieldAlert }];
-  const navItems = zone === "merchant" ? merchantNav : zone === "admin" ? adminNav : [];
+  const adminNav: NavItem[] = [
+    { href: "/admin", label: "Очереди", icon: LayoutDashboard },
+    { href: "/admin/deals", label: "Сделки", icon: ListChecks },
+    { href: "/admin/overdue", label: "Просрочки", icon: Clock3 },
+    { href: "/admin/support", label: "Обращения", icon: Headphones },
+  ];
+  const supportNav: NavItem[] = [{ href: "/support-center", label: "Обращения", icon: Headphones }];
+  const navItems =
+    zone === "merchant" ? merchantNav : zone === "admin" ? adminNav : zone === "support" ? supportNav : [];
   const requiredMockRole: MockRole | null = zone === "merchant" ? "merchant" : zone === "admin" ? "admin" : null;
   const mobileNavItems =
-    authState.user?.role === "merchant"
+    zone === "merchant"
       ? [
           { href: "/merchant", label: "Обзор", icon: LayoutDashboard },
           { href: "/merchant/requests", label: "Заявки", icon: ListChecks },
           { href: lastDealId ? `/merchant/deals/${lastDealId}` : "/merchant/requests", label: "Сделки", icon: Clock3 },
           { href: "/merchant/payments", label: "Платежи", icon: WalletCards },
         ]
-      : [
-          { href: "/", label: "Обмен", icon: CircleDollarSign },
-          { href: "/orders", label: "Сделки", icon: Clock3 },
-          { href: "/aml", label: "AML", icon: ShieldAlert },
-          { href: "/support", label: "Помощь", icon: Headphones },
-        ];
+      : zone === "admin"
+        ? adminNav
+        : zone === "support"
+          ? supportNav
+          : [
+              { href: "/", label: "Обмен", icon: CircleDollarSign },
+              { href: "/orders", label: "Сделки", icon: Clock3 },
+              { href: "/aml", label: "AML", icon: ShieldAlert },
+              { href: "/support", label: "Поддержка", icon: Headphones },
+            ];
 
   // Temporary mock role gate for preview only. This is not production auth or a security boundary.
-  if (requiredMockRole && authState.user?.role !== requiredMockRole) {
+  if (IS_EXPLICIT_MOCK_MODE && requiredMockRole && authState.user?.role !== requiredMockRole) {
     return <MockRoleGate role={requiredMockRole} onEnter={() => login(requiredMockRole)} />;
   }
 
@@ -150,19 +207,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="rivant-client-bg relative min-h-screen text-slate-900">
         <div className="min-h-screen w-full max-w-none overflow-hidden bg-[#F3F5F8]">
-          <header className="rivant-client-header relative z-30 border-b border-white/10 bg-[#0B111A] px-4 py-4 text-white sm:px-6 lg:px-8">
-            <div className="pointer-events-none absolute inset-0 overflow-hidden">
-              <div className="absolute -right-20 -top-28 h-64 w-64 rounded-full bg-[#15BDEB]/16 blur-3xl" />
-              <div className="absolute left-1/2 top-0 h-20 w-80 -translate-x-1/2 rounded-full bg-[#B6FF3B]/10 blur-3xl" />
-            </div>
-            <div className="rivant-client-header-inner relative grid grid-cols-[1fr_auto] items-center gap-3 xl:grid-cols-[190px_minmax(500px,720px)_minmax(280px,1fr)]">
+          <header className="rivant-client-header relative z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 text-[#0A1526] shadow-[0_1px_0_rgba(15,23,42,0.02)] backdrop-blur-xl sm:px-6 lg:px-8">
+            <div className="rivant-client-header-inner relative mx-auto grid max-w-[1240px] grid-cols-[1fr_auto_1fr] items-center gap-5">
               <Link
                 href="/"
-                className="inline-flex items-center gap-3 pl-1 text-xl font-black tracking-[0.48em] text-white"
+                className="inline-flex items-center gap-2.5 pl-1 text-xl font-black tracking-[0.28em] text-[#071427]"
               >
-                RIVANT
+                <RivantBrandMark className="h-8 w-8 shrink-0 drop-shadow-[0_5px_9px_rgba(25,118,210,0.20)]" />
+                <span>RIVANT</span>
               </Link>
-              <nav className="rivant-client-nav order-3 col-span-2 mx-auto flex w-full max-w-[720px] overflow-x-auto rounded-full border border-white/10 bg-white/5 p-1 shadow-[0_16px_38px_rgba(0,0,0,0.22)] backdrop-blur xl:order-none xl:col-span-1">
+              <nav
+                className="rivant-client-nav mx-auto flex items-center rounded-full bg-[#F2F5F8] p-1"
+                aria-label="Основная навигация"
+              >
                 {clientTabs.map((item) => {
                   const active =
                     item.href === "/"
@@ -175,13 +232,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       key={item.label}
                       href={item.href}
                       className={cn(
-                        "inline-flex min-w-max flex-1 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-bold transition",
-                        active &&
-                          "bg-[#15BDEB] text-[#06111D] shadow-[0_0_0_1px_rgba(255,255,255,0.18),0_12px_28px_rgba(21,189,235,0.28)]",
-                        !active && "text-slate-300 hover:bg-white/10 hover:text-white",
+                        "inline-flex min-w-max items-center justify-center rounded-full px-5 py-2 text-sm font-bold transition duration-200",
+                        active && "bg-white text-[#1768B5] shadow-[0_3px_10px_rgba(15,42,75,0.09)]",
+                        !active && "text-slate-500 hover:text-slate-900",
                       )}
                     >
-                      <item.icon size={15} />
                       {item.label}
                     </Link>
                   );
@@ -192,16 +247,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <>
                     <Link
                       href="/account"
-                      className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/10 px-3 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-white/15"
+                      className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 shadow-sm transition hover:border-[#9EC9ED] hover:text-[#1768B5]"
                     >
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#B6FF3B] text-xs text-[#0B111A]">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#EAF4FD] text-xs text-[#1768B5]">
                         CL
                       </span>
-                      Профиль
+                      Аккаунт
                     </Link>
                     <button
                       onClick={logout}
-                      className="rounded-full px-3 py-2 text-sm font-bold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                      className="rounded-full px-2 py-2 text-sm font-bold text-slate-400 transition hover:text-slate-700"
                     >
                       Выйти
                     </button>
@@ -209,14 +264,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ) : (
                   <button
                     onClick={() => login()}
-                    className="rounded-full bg-white px-4 py-2 text-sm font-bold text-[#0B111A] shadow-[0_12px_28px_rgba(255,255,255,0.12)] transition hover:bg-[#B6FF3B]"
+                    className="rounded-full bg-[#1976D2] px-5 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(25,118,210,0.20)] transition hover:bg-[#1269BE]"
                   >
                     Войти
                   </button>
                 )}
               </div>
             </div>
-            <MobileTopBar dark />
+            <MobileTopBar>
+              <div className="flex items-center gap-2">
+                {authState.isAuthenticated ? (
+                  <Link
+                    href="/account"
+                    className="inline-flex min-h-10 items-center rounded-full bg-[#F1F4F8] px-4 text-xs font-black text-[#0A1526]"
+                  >
+                    Кабинет
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => login()}
+                    className="inline-flex min-h-10 items-center rounded-full bg-[#F1F4F8] px-4 text-xs font-black text-[#0A1526]"
+                  >
+                    Войти
+                  </button>
+                )}
+                <button
+                  ref={clientMenuTriggerRef}
+                  type="button"
+                  onClick={() => setClientMenuOpen(true)}
+                  className="grid h-10 w-10 place-items-center rounded-full text-[#0A1526] transition active:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1976D2]"
+                  aria-label="Открыть меню"
+                  aria-expanded={clientMenuOpen}
+                  aria-controls="client-mobile-menu"
+                >
+                  <Menu size={23} strokeWidth={2.2} />
+                </button>
+              </div>
+            </MobileTopBar>
           </header>
           <main
             className={cn(
@@ -243,8 +328,95 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
             {children}
           </main>
-          <MobileBottomNav pathname={pathname} items={mobileNavItems} />
         </div>
+        <MobileBottomNav pathname={pathname} items={mobileNavItems} />
+        {clientMenuOpen ? (
+          <div className="fixed inset-0 z-[100] flex justify-end bg-slate-950/30 backdrop-blur-sm" role="presentation">
+            <button
+              type="button"
+              className="absolute inset-0"
+              aria-label="Закрыть меню"
+              onClick={() => setClientMenuOpen(false)}
+            />
+            <aside
+              id="client-mobile-menu"
+              ref={clientMenuRef}
+              className="client-mobile-menu relative z-10 flex h-full w-[min(86vw,340px)] flex-col bg-white p-5 shadow-2xl"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Меню Rivant"
+              tabIndex={-1}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-lg font-black tracking-[0.24em] text-[#071427]">RIVANT</span>
+                <button
+                  type="button"
+                  onClick={() => setClientMenuOpen(false)}
+                  className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1976D2]"
+                  aria-label="Закрыть меню"
+                  data-drawer-initial-focus
+                >
+                  <X size={19} />
+                </button>
+              </div>
+              <nav className="mt-8 grid gap-1" aria-label="Мобильное меню">
+                {clientTabs.map((item) => {
+                  const active =
+                    isNavItemActive(pathname, item.href) || (item.href === "/orders" && pathname.startsWith("/deal"));
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setClientMenuOpen(false)}
+                      className={cn(
+                        "flex min-h-12 items-center gap-3 rounded-2xl px-3 text-sm font-black text-slate-700 transition active:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1976D2]",
+                        active && "bg-[#EEF6FF] text-[#1768B5]",
+                      )}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <item.icon size={19} strokeWidth={1.9} />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </nav>
+              <div className="mt-auto border-t border-slate-100 pt-4">
+                {authState.isAuthenticated ? (
+                  <>
+                    <Link
+                      href="/account"
+                      onClick={() => setClientMenuOpen(false)}
+                      className="flex min-h-12 items-center gap-3 rounded-2xl px-3 text-sm font-black text-slate-700"
+                    >
+                      <UserCircle size={19} /> Аккаунт
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        logout();
+                        setClientMenuOpen(false);
+                      }}
+                      className="min-h-11 w-full text-left px-3 text-sm font-bold text-slate-400"
+                    >
+                      Выйти
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      login();
+                      setClientMenuOpen(false);
+                    }}
+                    className="min-h-12 w-full rounded-2xl bg-[#1976D2] px-4 text-sm font-black text-white"
+                  >
+                    Войти
+                  </button>
+                )}
+              </div>
+            </aside>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -252,28 +424,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div
       className={cn(
-        "min-h-screen lg:grid lg:grid-cols-[190px_1fr]",
-        zone === "merchant" ? "merchant-shell" : "bg-[#03070d]",
+        "min-h-screen lg:grid lg:grid-cols-[164px_1fr]",
+        zone === "merchant" ? "merchant-shell" : "merchant-shell control-shell",
       )}
-      data-theme={zone === "merchant" ? theme : undefined}
     >
-      {zone === "merchant" ? <MobileTopBar /> : null}
-      <aside className="merchant-aside border-b border-line px-3 py-5 backdrop-blur-xl lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
+      {zone === "merchant" ? (
+        <MobileTopBar href="/merchant" />
+      ) : zone === "admin" ? (
+        <MobileTopBar href="/admin" />
+      ) : (
+        <MobileTopBar href="/support-center" />
+      )}
+      <aside className="merchant-aside border-b border-line px-2.5 py-4 backdrop-blur-xl lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <Link
-          href={zone === "merchant" ? "/merchant" : zone === "admin" ? "/admin" : "/"}
-          className="merchant-brand flex items-center rounded-xl px-3 py-0"
+          href={zone === "merchant" ? "/merchant" : zone === "admin" ? "/admin" : "/support-center"}
+          className="merchant-brand flex items-center rounded-xl px-2.5 py-0"
         >
           <span>
-            <span className="merchant-logo-title block text-[26px] font-black uppercase leading-none tracking-[0.08em]">
+            <span className="merchant-logo-title block text-[22px] font-black uppercase leading-none tracking-[0.09em]">
               RIVANT
             </span>
             <span className="merchant-logo-sub mt-1 block text-[9px] font-black uppercase tracking-[0.34em]">
-              {zone === "admin" ? "INTERNAL SYSTEM" : zone === "merchant" ? "DYNAMIC FINTECH" : "Управляемый обмен"}
+              {zone === "admin" ? "CONTROL CENTER" : zone === "support" ? "CASE OPERATIONS" : "DYNAMIC FINTECH"}
             </span>
           </span>
         </Link>
 
-        <nav className="mt-6 grid gap-1">
+        <nav className="mt-5 grid gap-0.5">
           {navItems.map((item) => {
             const active = isNavItemActive(pathname, item.href);
             return (
@@ -281,13 +458,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.label}
                 href={item.disabled ? "/" : item.href}
                 className={cn(
-                  "merchant-nav-item flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-bold transition",
+                  "merchant-nav-item flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-xs font-bold transition",
                   active && "bg-brand-500/12 text-brand-100 ring-1 ring-brand-400/25",
                   !active && "hover:bg-white/5",
                   item.disabled && "pointer-events-none opacity-45",
                 )}
               >
-                <item.icon size={18} />
+                <item.icon size={16} />
                 {item.label}
               </Link>
             );
@@ -295,124 +472,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         {zone === "merchant" ? (
-          <div className="merchant-sidebar-card mt-auto rounded-lg border p-4">
-            <div className="flex items-center gap-2 text-sm font-bold">
-              <Headphones size={17} />
-              Поддержка 24/7
-            </div>
-            <div className="mt-3 text-xs font-bold text-[#2563eb]">support@rivant.io</div>
-            <button className="mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-[#2563eb]/35 bg-white px-3 py-2 text-xs font-bold text-[#2563eb]">
-              Написать в чат
-            </button>
-          </div>
+          <Link
+            href="/merchant/disputes"
+            className="mt-auto flex min-h-10 items-center gap-2 rounded-lg px-2.5 text-xs font-black text-slate-500 transition hover:bg-[#EEF5FF] hover:text-[#1C63E7]"
+          >
+            <Headphones size={15} /> Поддержка
+          </Link>
         ) : null}
       </aside>
 
       <div className="min-w-0">
         <header className="merchant-header sticky top-0 z-20 border-b px-5 backdrop-blur-xl">
-          <div className="merchant-header-inner flex min-h-[68px] items-center justify-between gap-4">
+          <div className="merchant-header-inner flex min-h-[56px] items-center justify-between gap-4">
             <div className="merchant-top-left flex items-center gap-4">
-              <h1 className="merchant-title text-sm font-black tracking-normal">
-                {zone === "merchant" ? "Мерчант" : titleForPath(pathname)}
-              </h1>
-              {zone === "merchant" ? (
-                <span className="merchant-code-pill">
-                  RVNT-7X93-PLAT
-                  <Copy size={14} />
-                </span>
-              ) : null}
+              <h1 className="merchant-title text-sm font-black tracking-normal">{titleForPath(pathname)}</h1>
             </div>
-            <div className="merchant-top-right flex items-center gap-4 text-xs font-bold">
-              {zone === "merchant" ? (
-                <span className="merchant-online-status inline-flex items-center gap-2 text-sm font-black">
-                  <span className="h-2 w-2 rounded-full bg-[#16a34a]" />
-                  Online
+            <div className="merchant-top-right flex items-center gap-3 text-xs font-bold">
+              {zone === "admin" || zone === "support" ? (
+                <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-blue-700">
+                  <ShieldAlert size={14} /> Защищённая API-сессия
                 </span>
-              ) : null}
-              {zone === "merchant" ? (
-                <div className="merchant-notification-popover">
-                  <button
-                    type="button"
-                    className="merchant-bell"
-                    aria-label="Открыть уведомления"
-                    aria-expanded={notificationsOpen}
-                    onClick={() => setNotificationsOpen((open) => !open)}
-                  >
-                    <Bell size={18} />
-                    <i>{merchantUnreadNotificationCount}</i>
-                  </button>
-                  {notificationsOpen ? (
-                    <div className="merchant-notification-dropdown" role="menu" aria-label="Уведомления">
-                      <header>
-                        <strong>Уведомления</strong>
-                        <Link href="/merchant/settings" onClick={() => setNotificationsOpen(false)}>
-                          Все
-                        </Link>
-                      </header>
-                      <div className="merchant-notification-dropdown-list">
-                        {merchantHeaderNotifications.map((item) => (
-                          <Link
-                            key={item.id}
-                            href="/merchant/requests"
-                            className={cn("merchant-notification-dropdown-item", item.tone)}
-                            role="menuitem"
-                            onClick={() => setNotificationsOpen(false)}
-                          >
-                            <span />
-                            <b>
-                              {item.title}
-                              <small>{item.text}</small>
-                            </b>
-                            <time>{item.time}</time>
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              {zone === "merchant" ? (
-                <button
-                  type="button"
-                  aria-label={theme === "dark" ? "Включить светлую тему" : "Включить темную тему"}
-                  aria-pressed={theme === "dark"}
-                  onClick={toggleTheme}
-                  className={cn(
-                    "merchant-theme-toggle inline-flex items-center gap-2 rounded-full border px-2 py-1",
-                    theme === "dark" && "is-dark",
-                  )}
-                >
-                  {theme === "dark" ? <Moon size={14} /> : <Sun size={14} />}
-                  {theme === "dark" ? (
-                    <ToggleRight size={28} className="text-[#38bdf8]" />
-                  ) : (
-                    <ToggleLeft size={28} className="text-[#2563eb]" />
-                  )}
-                </button>
-              ) : null}
-              {zone === "merchant" ? (
-                <span className="merchant-user-pill">
-                  <b>D</b>
-                  Онлайн
-                </span>
-              ) : null}
-              {zone !== "merchant" ? (
-                <>
-                  <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-emerald-200">
-                    <BadgeCheck size={14} />
-                    Сервис доступен
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-full border border-brand-400/20 bg-brand-400/10 px-3 py-2 text-brand-100">
-                    <RadioTower size={14} />
-                    TRC20
-                  </span>
-                  {zone === "admin" ? (
-                    <span className="inline-flex items-center gap-2 rounded-full border border-orange-400/20 bg-orange-400/10 px-3 py-2 text-orange-100">
-                      <Settings size={14} />
-                      Внутренний доступ
-                    </span>
-                  ) : null}
-                </>
               ) : null}
             </div>
           </div>
@@ -436,20 +515,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
           </div>
         ) : null}
-        <main className="merchant-main mx-auto w-full px-5 py-5">{children}</main>
+        <main className="merchant-main mx-auto w-full px-4 py-4">{children}</main>
       </div>
-      {zone === "merchant" ? <MobileBottomNav pathname={pathname} items={mobileNavItems} merchant /> : null}
+      <MobileBottomNav pathname={pathname} items={mobileNavItems} merchant />
     </div>
   );
 }
 
-function MobileTopBar({ dark = false }: { dark?: boolean }) {
+function MobileTopBar({
+  dark = false,
+  children,
+  href = "/",
+}: {
+  dark?: boolean;
+  children?: React.ReactNode;
+  href?: string;
+}) {
   return (
     <div className={cn("mobile-top-bar", dark && "is-dark")}>
-      <Link href="/" className="mobile-brand" aria-label="Rivant">
-        Rivant
+      <Link href={href} className="mobile-brand" aria-label="Rivant">
+        <RivantBrandMark className="mobile-brand-mark" />
+        <span>Rivant</span>
       </Link>
+      {children}
     </div>
+  );
+}
+
+function RivantBrandMark({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 36 36" aria-hidden="true">
+      <path d="M7 6h16.8L30 12.2l-5.5 5.5H13.2L7 11.5V6Z" fill="#2B8CF0" />
+      <path d="M7 14.3h15.2l6.8 6.8-5.4 5.4H13.3L7 20.2v-5.9Z" fill="#1768D4" />
+      <path d="M13.3 6v20.5L7 20.2V11.5L13.3 6Z" fill="#72BCFF" />
+      <path d="m20.3 19.6 8.9 9.2h-8.4l-7.5-7.6v-1.6h7Z" fill="#0C4CAA" />
+    </svg>
   );
 }
 
@@ -463,13 +563,22 @@ function MobileBottomNav({
   merchant?: boolean;
 }) {
   return (
-    <nav className={cn("mobile-bottom-nav", merchant && "is-merchant")} aria-label="Основная навигация">
+    <nav
+      className={cn("mobile-bottom-nav", merchant && "is-merchant")}
+      aria-label="Основная навигация"
+      style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}
+    >
       {items.map((item) => {
         const active =
           isNavItemActive(pathname, item.href) || (item.href === "/orders" && pathname.startsWith("/deal"));
         return (
-          <Link key={`${item.href}-${item.label}`} href={item.href} className={cn(active && "active")}>
-            <item.icon size={19} />
+          <Link
+            key={`${item.href}-${item.label}`}
+            href={item.href}
+            className={cn(active && "active")}
+            aria-current={active ? "page" : undefined}
+          >
+            <item.icon size={20} strokeWidth={1.9} />
             <span>{item.label}</span>
           </Link>
         );

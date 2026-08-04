@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-
-import { createDealsSupabaseClient, getClientIdFromRequest, readDealFromDatabase } from "@/lib/api/deals";
+import { clientApiJson, requireClientActor } from "@/lib/api/client-route";
+import { createDealsSupabaseClient, readDealFromDatabase } from "@/lib/api/deals";
 
 export const runtime = "nodejs";
 
@@ -12,23 +11,18 @@ type DealRouteContext = {
 
 export async function GET(request: Request, context: DealRouteContext) {
   const { id } = await context.params;
-  const clientId = getClientIdFromRequest(request);
+  const actor = requireClientActor(request);
 
-  if (!clientId) {
-    return NextResponse.json(
-      { error: "clientId query param or x-rivant-client-id header is required for beta deal reads." },
-      { status: 400 },
-    );
-  }
+  if (!actor.ok) return clientApiJson({ error: actor.error }, { status: actor.status });
 
   try {
-    const result = await readDealFromDatabase(createDealsSupabaseClient(), id, clientId);
+    const result = await readDealFromDatabase(createDealsSupabaseClient(), id, actor.value.subjectId);
 
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    if (!result.ok) return clientApiJson({ error: result.error }, { status: result.status });
 
-    return NextResponse.json({ deal: result.value });
+    return clientApiJson({ deal: result.value });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to read deal.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Client deal read failed.", error);
+    return clientApiJson({ error: "Failed to read deal." }, { status: 500 });
   }
 }

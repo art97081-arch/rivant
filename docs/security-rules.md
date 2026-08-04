@@ -16,6 +16,15 @@ These rules are mandatory for Rivant.
 - A trader must not see other traders' private data.
 - A client must not see Rivant's internal math or trader-side economics.
 - All calculations for amount, rate, spread, commission, and Rivant hold are backend-side responsibilities.
+- `usdt_amount`, `merchant_usdt_payout_amount`, and the derived Rivant retained amount are distinct values. Frontend input must never select or override the merchant payout amount.
+- Client-facing creation input must never accept a Rapira rate/timestamp, pricing version, tier, economy split, client rate, USDT calculation, Rivant hold, or merchant payout.
+- A future Pricing Engine adapter may accept only the requested RUB payout, payment details, and network. It must fetch Rapira server-side and call the service-role RPC.
+- Pricing Engine Beta v1 must reject Rapira rates older than 60 seconds and quotes expire after 300 seconds.
+- Rivant retains exactly 3.50% of calculated USDT. Merchant percent must not be deducted from USDT a second time.
+- Every newly priced deal must have exactly one immutable pricing snapshot written atomically with the deal, payment details, public events, and restricted audit rows.
+- Active pricing tier ranges must not overlap. Economics of a tier already referenced by a deal snapshot require a new version rather than an in-place edit.
+- Fixed pricing columns on a snapshotted deal and the snapshot itself must reject updates and deletes.
+- Internal snapshot and pricing audit fields must not be exposed through client-facing APIs.
 - Frontend role checks are not a security boundary.
 
 ## Deal-flow v2 invariants
@@ -25,7 +34,12 @@ These rules are mandatory for Rivant.
 - `payout_due_at` is backend-set to `merchant_accepted_at + 30 minutes`. An SLA event never authorizes an automatic release or cancellation.
 - Merchant may enter `rub_sent` only when its locked payout plan is `fully_sent`, the exact expected one-to-three parts exist, and every required part has `sent_at`.
 - Client may confirm RUB only from `rub_sent`. Confirmation moves to `usdt_release_pending`, not directly to `completed`.
-- Admin may release USDT only from `usdt_release_pending`, with release TXID, network, positive amount, timestamp, event, and audit action recorded atomically.
+- Admin may release USDT only from `usdt_release_pending`, with release TXID, network, positive canonical `merchant_usdt_payout_amount`, timestamp, event, and audit action recorded atomically.
+- Release must fail when `merchant_usdt_payout_amount` is null, zero, or greater than `usdt_amount`. Legacy rows are not backfilled from percentages or income fields because no approved conversion formula exists.
+- `usdt_release_amount` must be copied from `merchant_usdt_payout_amount`, never from request input or unconditionally from `usdt_amount`. Restricted release audit metadata records the client amount, merchant payout, Rivant retained amount, network, and TXID.
+- Release requires exactly one active, verified `merchant_release_wallets` record owned by the assigned merchant for the deal network. Missing, mismatched, inactive, ambiguous, or unverified wallets fail closed.
+- Merchant wallet address and release amount are backend-controlled. The release request accepts neither an address nor an amount.
+- Release atomically stores the canonical wallet ID, full address, source, and verification timestamp on the deal and in restricted audit metadata. Public/client/support responses must not expose this address.
 - Any support case in `open` or `in_review` blocks release. Case resolution and the resulting deal transition must be one authorized transaction.
 - Support may resolve a review but cannot perform the admin-only USDT release.
 - Merchant confirmation that USDT was received is optional in beta and cannot gate or reverse `completed`.

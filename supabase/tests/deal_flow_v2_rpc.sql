@@ -1,5 +1,5 @@
 -- Regression tests for 001_initial_schema.sql -> 002_deal_flow_v2.sql
--- -> 003_deal_flow_v2_rpc.sql.
+-- -> 003_deal_flow_v2_rpc.sql, including release hardening through migration 009.
 --
 -- Run against a disposable database after the migration chain. The entire fixture
 -- is rolled back. The bootstrap must provide Supabase roles and auth.users.
@@ -23,6 +23,25 @@ begin
 end;
 $$;
 
+-- The suite is also valid after the idempotent beta seed. Remove its temporary
+-- actors inside this transaction; rollback restores the seeded rows afterwards.
+delete from public.merchant_release_wallets
+where merchant_id in (
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000003',
+  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000005'
+);
+delete from auth.users
+where id in (
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000003',
+  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000005'
+);
+
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-000000000001'),
   ('00000000-0000-0000-0000-000000000002'),
@@ -43,6 +62,31 @@ insert into public.merchant_profiles (
   ('00000000-0000-0000-0000-000000000002', 'MERCHANT-ONE', 'active', 10000000, 10000000),
   ('00000000-0000-0000-0000-000000000005', 'MERCHANT-TWO', 'active', 10000000, 10000000);
 
+insert into public.merchant_release_wallets (
+  merchant_id, network, address, is_active, verification_status,
+  verified_at, verified_by, source
+) values
+  (
+    '00000000-0000-0000-0000-000000000002',
+    'TRC20',
+    'TJRyWwFs9wTFGZg3JbrVriFbNfCAGvQXrQ',
+    true,
+    'verified',
+    clock_timestamp(),
+    '00000000-0000-0000-0000-000000000003',
+    'merchant_profile'
+  ),
+  (
+    '00000000-0000-0000-0000-000000000005',
+    'TRC20',
+    'TJRyWwFs9wTFGZg3JbrVriFbNfCAGvQXrR',
+    true,
+    'verified',
+    clock_timestamp(),
+    '00000000-0000-0000-0000-000000000003',
+    'merchant_profile'
+  );
+
 insert into public.merchant_methods (
   id, merchant_id, method_type, display_name, is_active, min_rub, max_rub,
   daily_limit_rub, available_rub
@@ -59,6 +103,7 @@ insert into public.merchant_methods (
   );
 
 create or replace function pg_temp.make_deal(
+  p_payout_amount numeric default 1000,
   p_method_id uuid default '10000000-0000-0000-0000-000000000002'
 )
 returns uuid
@@ -70,12 +115,12 @@ begin
   insert into public.deals (
     id, client_id, status, usdt_amount, rub_amount, rate,
     rivant_percent, merchant_percent, rivant_income, merchant_income,
-    payment_method_id, network
+    merchant_usdt_payout_amount, payment_method_id, network
   ) values (
     v_deal_id,
     '00000000-0000-0000-0000-000000000001',
     'waiting_for_usdt', 1000, 100000, 100,
-    1, 1, 1000, 1000, p_method_id, 'TRC20'
+    1, 1, 1000, 1000, p_payout_amount, p_method_id, 'TRC20'
   );
   return v_deal_id;
 end;
@@ -185,10 +230,22 @@ declare
   v_count integer;
   v_status text;
   v_parts_count integer;
+  v_amount numeric(20, 8);
+  v_audit_payload jsonb;
 begin
+  if to_regprocedure('public.deal_release_usdt(uuid,uuid,text,text,numeric,uuid)') is not null then
+    raise exception 'release RPC must not expose a caller-controlled amount parameter';
+  end if;
+
   -- Positive: complete flows with one, two, and three payout parts.
   for v_parts_count in 1..3 loop
-    v_deal := pg_temp.make_deal();
+    v_deal := pg_temp.make_deal(
+      case
+        when v_parts_count = 1 then 975
+        when v_parts_count = 2 then 1000
+        else 999.5
+      end
+    );
 
     if v_parts_count = 1 then
       -- Same request ID must return the original response without duplicate writes.
@@ -286,7 +343,71 @@ begin
     if v_status <> 'completed' then
       raise exception 'full flow with % parts did not complete', v_parts_count;
     end if;
+
+    select usdt_release_amount into v_amount from public.deals where id = v_deal;
+    if v_amount <> (case
+      when v_parts_count = 1 then 975
+      when v_parts_count = 2 then 1000
+      else 999.5
+    end) then
+      raise exception 'release did not store canonical merchant payout for % parts', v_parts_count;
+    end if;
+
+    if v_parts_count = 1 then
+      select payload into strict v_audit_payload
+      from public.audit_logs
+      where request_id = v_request
+        and action = 'release_usdt';
+      if (v_audit_payload ->> 'client_usdt_amount')::numeric <> 1000
+        or (v_audit_payload ->> 'merchant_payout_amount')::numeric <> 975
+        or (v_audit_payload ->> 'rivant_retained_amount')::numeric <> 25
+        or v_audit_payload ->> 'network' <> 'TRC20'
+        or v_audit_payload ->> 'tx_hash' <> 'tx-full-1'
+      then
+        raise exception 'release audit payload does not contain canonical economics';
+      end if;
+
+      v_failed := false;
+      begin
+        perform public.deal_release_usdt(
+          v_deal, v_admin, 'tx-duplicate-release', 'TRC20', gen_random_uuid()
+        );
+      exception when others then v_failed := true; end;
+      if not v_failed then raise exception 'duplicate release with a new request ID succeeded'; end if;
+    end if;
   end loop;
+
+  -- Invalid canonical economics are rejected by schema constraints.
+  v_failed := false;
+  begin
+    perform pg_temp.make_deal(0);
+  exception when others then v_failed := true; end;
+  if not v_failed then raise exception 'zero merchant payout amount was accepted'; end if;
+
+  v_failed := false;
+  begin
+    perform pg_temp.make_deal(1000.00000001);
+  exception when others then v_failed := true; end;
+  if not v_failed then raise exception 'merchant payout above client amount was accepted'; end if;
+
+  -- A legacy deal without the new canonical amount reaches release_pending but
+  -- remains blocked from release. No blind migration backfill is assumed.
+  v_deal := pg_temp.make_deal(null);
+  perform pg_temp.advance_to_accepted(v_deal);
+  v_plan := pg_temp.create_and_start_plan(
+    v_deal,
+    '[{"sequence_no":1,"amount_rub":100000,"method_type":"sbp"}]'
+  );
+  perform pg_temp.send_all_parts(v_deal);
+  perform public.deal_mark_fiat_sent(v_deal, v_merchant, gen_random_uuid());
+  perform public.deal_confirm_rub_received(v_deal, v_client, gen_random_uuid());
+  v_failed := false;
+  begin
+    perform public.deal_release_usdt(
+      v_deal, v_admin, 'tx-legacy-null-payout', 'TRC20', gen_random_uuid()
+    );
+  exception when others then v_failed := true; end;
+  if not v_failed then raise exception 'legacy deal without canonical payout was released'; end if;
 
   -- Negative setup: accepted deal for plan validation and ownership checks.
   v_deal := pg_temp.make_deal();

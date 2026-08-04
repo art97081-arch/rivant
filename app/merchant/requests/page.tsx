@@ -1,5 +1,5 @@
-import { MerchantRequestsPage } from "@/components/merchant/merchant-portal";
+import { MerchantRequestsSection } from "@/components/merchant/merchant-sections";
 
 export default function RequestsPage() {
-  return <MerchantRequestsPage />;
+  return <MerchantRequestsSection />;
 }

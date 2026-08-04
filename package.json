@@ -8,6 +8,11 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test:api": "node --experimental-strip-types --test tests/client-api-smoke.mts tests/merchant-api-smoke.mts tests/admin-api-smoke.mts",
+    "test:merchant-api": "node --experimental-strip-types --test tests/merchant-api-smoke.mts",
+    "test:admin-api": "node --experimental-strip-types --test tests/admin-api-smoke.mts",
+    "test:e2e": "playwright test",
+    "test:e2e:staging": "playwright test --config=playwright.staging.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -15,26 +20,28 @@
     "@supabase/supabase-js": "^2.110.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
-    "next": "^16.2.6",
+    "next": "^16.2.11",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "server-only": "^0.0.1",
     "tailwind-merge": "^2.5.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
-    "eslint-config-next": "^16.2.6",
+    "eslint-config-next": "^16.2.11",
     "eslint-config-prettier": "^10.1.8",
-    "postcss": "^8.5.10",
+    "postcss": "^8.5.18",
     "prettier": "^3.8.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2"
   },
   "overrides": {
-    "postcss": "^8.5.10"
+    "postcss": "^8.5.18",
+    "sharp": "^0.35.3"
   }
 }

@@ -1,5 +1,5 @@
-import { MerchantReviewsView } from "@/components/merchant/merchant-portal";
+import { MerchantReviewsSection } from "@/components/merchant/merchant-sections";
 
 export default function MerchantReviewsPage() {
-  return <MerchantReviewsView />;
+  return <MerchantReviewsSection />;
 }

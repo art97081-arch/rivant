@@ -1,27 +1,21 @@
-import { NextResponse } from "next/server";
-
-import { createMerchantSupabaseClient, getMerchantIdFromRequest, listMerchantDeals } from "@/lib/api/merchant-deals";
+import { createMerchantSupabaseClient, listMerchantDeals } from "@/lib/api/merchant-deals";
+import { merchantApiJson, requireMerchantActor } from "@/lib/api/merchant-route";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const merchantId = getMerchantIdFromRequest(request);
-
-  if (!merchantId) {
-    return NextResponse.json(
-      { error: "merchantId query param or x-rivant-merchant-id header is required for beta merchant deal reads." },
-      { status: 400 },
-    );
-  }
+  const actor = requireMerchantActor(request);
+  if (!actor.ok) return merchantApiJson({ error: actor.error }, { status: actor.status });
 
   try {
-    const result = await listMerchantDeals(createMerchantSupabaseClient(), merchantId);
-
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-
-    return NextResponse.json({ deals: result.value });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to list merchant deals.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const result = await listMerchantDeals(createMerchantSupabaseClient(), actor.value.subjectId);
+    if (!result.ok) return merchantApiJson({ error: result.error }, { status: result.status });
+    return merchantApiJson({ deals: result.value });
+  } catch {
+    console.error("Merchant deal list failed.");
+    return merchantApiJson(
+      { error: { code: "internal_error", message: "Failed to list merchant deals." } },
+      { status: 500 },
+    );
   }
 }

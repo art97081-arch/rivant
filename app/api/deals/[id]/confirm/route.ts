@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-
-import { confirmDealRubReceived, createDealsSupabaseClient, getClientIdFromRequest } from "@/lib/api/deals";
+import { clientApiJson, requireClientActor, requireSameOrigin } from "@/lib/api/client-route";
+import { confirmDealRubReceived, createDealsSupabaseClient, getRequestIdFromRequest } from "@/lib/api/deals";
 
 export const runtime = "nodejs";
 
@@ -12,26 +11,27 @@ type ConfirmRouteContext = {
 
 export async function POST(request: Request, context: ConfirmRouteContext) {
   const { id } = await context.params;
-  const clientId = getClientIdFromRequest(request);
+  const actor = requireClientActor(request);
+  const sameOrigin = requireSameOrigin(request);
+  const requestId = getRequestIdFromRequest(request);
 
-  if (!clientId) {
-    return NextResponse.json(
-      {
-        error:
-          "clientId query param or x-rivant-client-id header is required for beta confirm. This is not production auth.",
-      },
-      { status: 400 },
-    );
-  }
+  if (!actor.ok) return clientApiJson({ error: actor.error }, { status: actor.status });
+  if (!sameOrigin.ok) return clientApiJson({ error: sameOrigin.error }, { status: sameOrigin.status });
+  if (!requestId.ok) return clientApiJson({ error: requestId.error }, { status: requestId.status });
 
   try {
-    const result = await confirmDealRubReceived(createDealsSupabaseClient(), id, clientId);
+    const result = await confirmDealRubReceived(
+      createDealsSupabaseClient(),
+      id,
+      actor.value.subjectId,
+      requestId.value,
+    );
 
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    if (!result.ok) return clientApiJson({ error: result.error }, { status: result.status });
 
-    return NextResponse.json({ deal: result.value });
+    return clientApiJson({ deal: result.value });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to confirm RUB receipt.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Client RUB confirmation failed.", error);
+    return clientApiJson({ error: "Failed to confirm RUB receipt." }, { status: 500 });
   }
 }

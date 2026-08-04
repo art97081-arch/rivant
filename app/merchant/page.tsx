@@ -1,5 +1,5 @@
-import { MerchantDashboard } from "@/components/merchant/merchant-portal";
+import { MerchantCabinetDashboard } from "@/components/merchant/merchant-cabinet";
 
 export default function MerchantPage() {
-  return <MerchantDashboard />;
+  return <MerchantCabinetDashboard />;
 }

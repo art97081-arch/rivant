@@ -49,6 +49,16 @@ export function BetaAccessForm() {
 
   return (
     <form className="mt-8 grid gap-4" onSubmit={handleSubmit}>
+      <input
+        type="text"
+        name="username"
+        autoComplete="username"
+        value="rivant-beta"
+        readOnly
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
+      />
       <label className="grid gap-2 text-sm font-bold text-slate-700" htmlFor="beta-access-code">
         Код доступа
         <input

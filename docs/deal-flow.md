@@ -6,6 +6,26 @@
 
 USDT must never be released to the merchant before the client confirms receipt of RUB. In beta, release is a manual admin action. Merchant confirmation of USDT receipt is an optional event and is not a prerequisite for completion.
 
+## Canonical USDT economics
+
+- `usdt_amount` is the client USDT amount received or expected by Rivant.
+- `merchant_usdt_payout_amount` is the server-defined canonical USDT amount payable to the merchant.
+- `Rivant retained amount` is `usdt_amount - merchant_usdt_payout_amount`; it is derived with PostgreSQL `numeric` during release and recorded in the restricted audit payload.
+
+These values are not interchangeable. The merchant payout amount is fixed by trusted server-side deal creation/economics logic and is never accepted by the release request. Migration 004 intentionally leaves legacy rows `NULL`; such a deal cannot be released until a future audited server-side reconciliation action explicitly confirms its economics.
+
+Migration 005 supplies a closed service-role creation RPC for the approved
+`beta_v1` model. The trusted adapter supplies only the requested RUB payout and
+a fresh server-fetched Rapira rate. SQL selects one of five RUB tiers, derives
+the client bonus and USDT amount, retains exactly 3.50% for Rivant, and sets the
+merchant payout to the remaining USDT. Merchant percent is not subtracted from
+USDT again.
+
+Deal, payment details, public events, restricted audit rows, and the
+one-to-one `deal_pricing_snapshots` record are written atomically. Snapshot and
+mirrored deal economics are immutable. Public API v0 is deliberately not wired
+to this RPC in Task 005.
+
 ## Canonical flow
 
 1. A deal starts in `waiting_for_usdt`.
@@ -16,7 +36,7 @@ USDT must never be released to the merchant before the client confirms receipt o
 6. The merchant locks a payout plan with one, two, or three parts and starts payout: `rub_payout_in_progress`.
 7. Every payout part is marked sent and the plan becomes `fully_sent`; only then may the merchant mark fiat sent: `rub_sent`.
 8. The client confirms RUB receipt: `usdt_release_pending`.
-9. If no support case is open or in review, admin manually sends USDT, records TXID/network/amount, writes `admin_released_usdt`, and completes the deal: `completed`.
+9. If no support case is open or in review, admin verifies the assigned merchant's active network-matched wallet, manually sends exactly `merchant_usdt_payout_amount`, records the backend-selected wallet snapshot, TXID/network/the actual released amount, writes `admin_released_usdt`, and completes the deal: `completed`.
 
 `executor_confirmed_usdt_received` may be written later without changing the completed state.
 
@@ -67,7 +87,7 @@ Frontend controls are UX only. Actor identity, assignment, resource ownership, t
 | `rub_payout_in_progress`    | `support_review`            | client/admin/support | case/review created                                                   |
 | `rub_sent`                  | `usdt_release_pending`      | client               | caller owns deal; client confirms RUB                                 |
 | `rub_sent`                  | `support_review`            | client/admin/support | case/review created                                                   |
-| `usdt_release_pending`      | `completed`                 | admin                | no open/in-review case; TXID/network/amount present; release recorded |
+| `usdt_release_pending`      | `completed`                 | admin                | no open/in-review case; active verified assigned-merchant wallet matches deal network; TXID/canonical amount present; wallet snapshot and release recorded |
 | `usdt_release_pending`      | `support_review`            | admin/support        | release is blocked while reviewed                                     |
 | `support_review`            | `rub_payout_in_progress`    | admin/support        | resolution requires payout continuation                               |
 | `support_review`            | `rub_sent`                  | admin/support        | evidence confirms all fiat sent                                       |

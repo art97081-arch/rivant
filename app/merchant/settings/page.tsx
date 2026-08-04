@@ -1,5 +1,5 @@
-import { MerchantSettingsView } from "@/components/merchant/merchant-portal";
+import { MerchantSettingsSection } from "@/components/merchant/merchant-sections";
 
 export default function MerchantSettingsPage() {
-  return <MerchantSettingsView />;
+  return <MerchantSettingsSection />;
 }

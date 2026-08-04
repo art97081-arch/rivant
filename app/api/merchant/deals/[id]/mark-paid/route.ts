@@ -1,34 +1,30 @@
-import { NextResponse } from "next/server";
-
-import { createMerchantSupabaseClient, getMerchantIdFromRequest, markMerchantDealPaid } from "@/lib/api/merchant-deals";
+import { createMerchantSupabaseClient, markMerchantFiatSent } from "@/lib/api/merchant-deals";
+import { merchantApiJson, requireMerchantMutation } from "@/lib/api/merchant-route";
 
 export const runtime = "nodejs";
 
-type MerchantMarkPaidRouteContext = {
-  params: Promise<{
-    id: string;
-  }>;
-};
+type MerchantMarkPaidRouteContext = { params: Promise<{ id: string }> };
 
+/** Compatibility alias for the old UI. It executes the v1 RPC and cannot bypass payout-plan checks. */
 export async function POST(request: Request, context: MerchantMarkPaidRouteContext) {
+  const mutation = requireMerchantMutation(request);
+  if (!mutation.ok) return merchantApiJson({ error: mutation.error }, { status: mutation.status });
+
   const { id } = await context.params;
-  const merchantId = getMerchantIdFromRequest(request);
-
-  if (!merchantId) {
-    return NextResponse.json(
-      { error: "merchantId query param or x-rivant-merchant-id header is required for beta merchant actions." },
-      { status: 400 },
-    );
-  }
-
   try {
-    const result = await markMerchantDealPaid(createMerchantSupabaseClient(), id, merchantId);
-
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-
-    return NextResponse.json({ deal: result.value });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to mark merchant deal paid.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const result = await markMerchantFiatSent(
+      createMerchantSupabaseClient(),
+      id,
+      mutation.value.actor.subjectId,
+      mutation.value.requestId,
+    );
+    if (!result.ok) return merchantApiJson({ error: result.error }, { status: result.status });
+    return merchantApiJson({ deal: result.value });
+  } catch {
+    console.error("Merchant fiat-sent compatibility action failed.");
+    return merchantApiJson(
+      { error: { code: "internal_error", message: "Failed to mark fiat sent." } },
+      { status: 500 },
+    );
   }
 }

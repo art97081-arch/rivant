@@ -1,5 +1,5 @@
-import { MerchantPaymentsView } from "@/components/merchant/merchant-portal";
+import { MerchantMethodsSection } from "@/components/merchant/merchant-sections";
 
 export default function MerchantPaymentsPage() {
-  return <MerchantPaymentsView />;
+  return <MerchantMethodsSection />;
 }

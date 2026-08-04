@@ -6,6 +6,13 @@ import {
   constantTimeEqual,
   createBetaAccessToken,
 } from "@/lib/beta-access";
+import {
+  BETA_SESSION_COOKIE,
+  BETA_SESSION_MAX_AGE_SECONDS,
+  createRoleSession,
+  resolveRoleFromBetaCode,
+} from "@/lib/auth/beta-session";
+import type { BetaSessionRole } from "@/lib/auth/beta-session";
 
 export const runtime = "nodejs";
 
@@ -40,12 +47,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Введите код доступа." }, { status: 400 });
   }
 
+  let role: BetaSessionRole | null;
+  try {
+    role = await resolveRoleFromBetaCode(code);
+  } catch {
+    return NextResponse.json({ error: "Конфигурация beta-доступа некорректна." }, { status: 503 });
+  }
+
   const [submittedToken, expectedToken] = await Promise.all([
     createBetaAccessToken(code),
     createBetaAccessToken(configuredCode),
   ]);
 
-  if (!constantTimeEqual(submittedToken, expectedToken)) {
+  if (!constantTimeEqual(submittedToken, expectedToken) && !role) {
     return NextResponse.json({ error: "Неверный код доступа." }, { status: 401 });
   }
 
@@ -57,6 +71,26 @@ export async function POST(request: Request) {
     path: "/",
     maxAge: BETA_ACCESS_MAX_AGE_SECONDS,
   });
+
+  if (role) {
+    let sessionToken: string;
+    try {
+      sessionToken = createRoleSession(role);
+    } catch {
+      return NextResponse.json({ error: "Авторизация beta временно недоступна." }, { status: 503 });
+    }
+
+    response.cookies.set(BETA_SESSION_COOKIE, sessionToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: BETA_SESSION_MAX_AGE_SECONDS,
+    });
+  }
+
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Vary", "Cookie");
 
   return response;
 }

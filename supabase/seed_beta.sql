@@ -170,6 +170,38 @@ set
   dispute_rate = excluded.dispute_rate,
   metadata = public.merchant_profiles.metadata || excluded.metadata;
 
+insert into public.merchant_release_wallets (
+  id,
+  merchant_id,
+  network,
+  address,
+  is_active,
+  verification_status,
+  verified_at,
+  verified_by,
+  source,
+  metadata
+)
+values (
+  '15000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000002',
+  'TRC20',
+  'TJRyWwFs9wTFGZg3JbrVriFbNfCAGvQXrM',
+  true,
+  'verified',
+  now(),
+  '00000000-0000-0000-0000-000000000003',
+  'merchant_profile',
+  '{"seed":"rivant_beta"}'::jsonb
+)
+on conflict (id) do update
+set
+  is_active = excluded.is_active,
+  verification_status = excluded.verification_status,
+  verified_at = excluded.verified_at,
+  verified_by = excluded.verified_by,
+  metadata = public.merchant_release_wallets.metadata || excluded.metadata;
+
 insert into public.merchant_methods (
   id,
   merchant_id,

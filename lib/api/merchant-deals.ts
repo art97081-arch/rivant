@@ -2,285 +2,284 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { canTransitionDealStatus } from "@/lib/deal-status";
+import {
+  buildMarkPartSentRpcArgs,
+  buildPayoutPlanRpcArgs,
+  buildSimpleMerchantRpcArgs,
+  calculatePayoutSla,
+  canRevealMerchantPaymentDetails,
+  authorizeMerchantDealAssignment,
+  isAllowedProofUrl,
+  isUuid,
+  merchantApiError,
+  merchantRpcNames,
+  normalizeMerchantPayoutReadModel,
+  type ApiResult,
+  type MarkPartSentInput,
+  type MerchantApiErrorCode,
+  type PayoutPlanInput,
+} from "@/lib/api/merchant-api-contract";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/service-role";
-import type { DealStatus } from "@/lib/types";
+import type { DealLifecycleStatus, DealPayoutPlanStatus, DealPayoutProofStatus } from "@/lib/types";
 
-type JsonRecord = Record<string, unknown>;
+type DatabaseError = {
+  code?: string | null;
+  message?: string | null;
+};
 
 type DealRow = {
   id: string;
-  client_id: string;
   merchant_id: string | null;
-  status: DealStatus;
-  usdt_amount: number | string;
+  status: DealLifecycleStatus;
   rub_amount: number | string;
-  rate: number | string;
-  payment_method_id: string | null;
+  merchant_usdt_payout_amount: number | string | null;
   network: string;
-  tx_hash: string | null;
   created_at: string;
   updated_at: string;
-  expires_at: string | null;
   completed_at: string | null;
-  usdt_received_at: string | null;
   merchant_assigned_at: string | null;
   merchant_accepted_at: string | null;
+  payout_started_at: string | null;
+  payout_due_at: string | null;
+  fiat_marked_sent_at: string | null;
   rub_sent_at: string | null;
-  client_confirmed_at: string | null;
-  cancelled_at: string | null;
-  dispute_opened_at: string | null;
-  metadata: JsonRecord | null;
+  merchant_confirmed_usdt_at: string | null;
+  usdt_released_at: string | null;
+  usdt_release_tx_hash: string | null;
+  usdt_release_network: string | null;
+  usdt_release_amount: number | string | null;
 };
 
 type PaymentDetailsRow = {
-  id: string;
-  deal_id: string;
-  client_id: string;
   method_type: string;
   bank_name: string | null;
   masked_recipient: string;
   recipient_name: string | null;
   recipient_account: string | null;
   recipient_phone: string | null;
-  metadata: JsonRecord | null;
-  created_at: string;
-  revealed_to_merchant_at: string | null;
 };
 
-type DealEventRow = {
+type PayoutPlanRow = {
   id: string;
-  deal_id: string;
-  actor: string;
-  actor_id: string | null;
-  event_type: string;
-  previous_status: string | null;
-  new_status: string | null;
-  payload: JsonRecord | null;
+  parts_count: number;
+  total_rub_amount: number | string;
+  status: DealPayoutPlanStatus;
   created_at: string;
+  updated_at: string;
+  locked_at: string | null;
+  completed_at: string | null;
 };
 
-type NormalizedPaymentDetails = ReturnType<typeof normalizePaymentDetails>;
-type NormalizedDealEvent = ReturnType<typeof normalizeDealEvent>;
-type NormalizedMerchantDeal = ReturnType<typeof normalizeDealRow> & {
-  paymentDetails: NormalizedPaymentDetails;
-  events: NormalizedDealEvent[];
+type PayoutPartRow = {
+  id: string;
+  sequence_no: number;
+  amount_rub: number | string;
+  method_type: string;
+  bank_name: string | null;
+  proof_url: string | null;
+  proof_reference: string | null;
+  proof_status: DealPayoutProofStatus;
+  sent_at: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
-export type ApiResult<T> =
-  | {
-      ok: true;
-      value: T;
+const dealSelect = [
+  "id",
+  "merchant_id",
+  "status",
+  "rub_amount",
+  "merchant_usdt_payout_amount",
+  "network",
+  "created_at",
+  "updated_at",
+  "completed_at",
+  "merchant_assigned_at",
+  "merchant_accepted_at",
+  "payout_started_at",
+  "payout_due_at",
+  "fiat_marked_sent_at",
+  "rub_sent_at",
+  "merchant_confirmed_usdt_at",
+  "usdt_released_at",
+  "usdt_release_tx_hash",
+  "usdt_release_network",
+  "usdt_release_amount",
+].join(", ");
+
+const paymentDetailsSelect = [
+  "method_type",
+  "bank_name",
+  "masked_recipient",
+  "recipient_name",
+  "recipient_account",
+  "recipient_phone",
+].join(", ");
+
+const payoutPlanSelect = [
+  "id",
+  "parts_count",
+  "total_rub_amount",
+  "status",
+  "created_at",
+  "updated_at",
+  "locked_at",
+  "completed_at",
+].join(", ");
+
+const payoutPartSelect = [
+  "id",
+  "sequence_no",
+  "amount_rub",
+  "method_type",
+  "bank_name",
+  "proof_url",
+  "proof_reference",
+  "proof_status",
+  "sent_at",
+  "created_at",
+  "updated_at",
+].join(", ");
+
+function normalizedError(status: number, code: MerchantApiErrorCode, message: string): ApiResult<never> {
+  return merchantApiError(status, code, message);
+}
+
+function mapDatabaseError(error: DatabaseError): ApiResult<never> {
+  const code = error.code ?? "";
+  const message = (error.message ?? "").toLowerCase();
+
+  if (code === "42501") return normalizedError(403, "forbidden", "Merchant is not allowed to perform this action.");
+  if (code === "P0002" || code === "PGRST116")
+    return normalizedError(404, "not_found", "Deal or payout resource not found.");
+  if (code === "40001") return normalizedError(409, "idempotency_conflict", "Idempotent request is still in progress.");
+  if (code === "22023" && message.includes("request_id was already used")) {
+    return normalizedError(409, "idempotency_conflict", "Idempotency-Key was already used for another request.");
+  }
+  if (code === "22023" || code === "22P02")
+    return normalizedError(400, "invalid_request", "Request parameters are invalid.");
+  if (code === "23505" || code === "55000")
+    return normalizedError(409, "invalid_transition", "This action has already been performed.");
+  if (code === "23514") {
+    if (message.includes("idempotency key payload conflict")) {
+      return normalizedError(409, "idempotency_conflict", "Idempotency-Key was reused with a different payload.");
     }
-  | {
-      ok: false;
-      status: number;
-      error: string;
-    };
+    if (message.includes("must be") || message.includes("already") || message.includes("blocks this action")) {
+      return normalizedError(409, "invalid_transition", "The deal is not in a state that allows this action.");
+    }
+    return normalizedError(422, "business_rule_violation", "The action violates a deal business rule.");
+  }
+  if (code === "23503")
+    return normalizedError(422, "business_rule_violation", "The referenced payout resource is invalid.");
 
-const dealSelect =
-  "id, client_id, merchant_id, status, usdt_amount, rub_amount, rate, payment_method_id, network, tx_hash, created_at, updated_at, expires_at, completed_at, usdt_received_at, merchant_assigned_at, merchant_accepted_at, rub_sent_at, client_confirmed_at, cancelled_at, dispute_opened_at, metadata";
-
-const eventSelect = "id, deal_id, actor, actor_id, event_type, previous_status, new_status, payload, created_at";
-
-const maskedPaymentSelect =
-  "id, deal_id, client_id, method_type, bank_name, masked_recipient, created_at, revealed_to_merchant_at";
-
-const fullPaymentSelect =
-  "id, deal_id, client_id, method_type, bank_name, masked_recipient, recipient_name, recipient_account, recipient_phone, metadata, created_at, revealed_to_merchant_at";
-
-function isUuid(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-  );
+  return normalizedError(500, "internal_error", "Merchant operation failed.");
 }
 
-function databaseError(message: string): ApiResult<never> {
-  return { ok: false, status: 500, error: message };
-}
-
-function notFoundError() {
-  return { ok: false, status: 404, error: "Deal not found." } satisfies ApiResult<never>;
-}
-
-function normalizeDealRow(row: DealRow) {
+function normalizeDeal(row: DealRow, nowMs = Date.now()) {
   return {
     id: row.id,
-    clientId: row.client_id,
-    merchantId: row.merchant_id,
     status: row.status,
-    usdtAmount: Number(row.usdt_amount),
-    rubAmount: Number(row.rub_amount),
-    rate: Number(row.rate),
-    paymentMethodId: row.payment_method_id,
+    rubAmount: String(row.rub_amount),
     network: row.network,
-    txHash: row.tx_hash,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    expiresAt: row.expires_at,
     completedAt: row.completed_at,
-    usdtReceivedAt: row.usdt_received_at,
     merchantAssignedAt: row.merchant_assigned_at,
     merchantAcceptedAt: row.merchant_accepted_at,
+    payoutStartedAt: row.payout_started_at,
+    fiatMarkedSentAt: row.fiat_marked_sent_at,
     rubSentAt: row.rub_sent_at,
-    clientConfirmedAt: row.client_confirmed_at,
-    cancelledAt: row.cancelled_at,
-    disputeOpenedAt: row.dispute_opened_at,
-    metadata: row.metadata ?? {},
+    merchantConfirmedUsdtAt: row.merchant_confirmed_usdt_at,
+    ...normalizeMerchantPayoutReadModel({
+      merchantUsdtPayoutAmount: row.merchant_usdt_payout_amount,
+      releaseTxHash: row.usdt_release_tx_hash,
+      releaseNetwork: row.usdt_release_network,
+      releaseAmount: row.usdt_release_amount,
+      releasedAt: row.usdt_released_at,
+    }),
+    ...calculatePayoutSla(row.status, row.payout_due_at, nowMs),
   };
 }
 
-function normalizePaymentDetails(row: Partial<PaymentDetailsRow> | null, reveal: boolean) {
+function normalizePaymentDetails(row: PaymentDetailsRow | null) {
   if (!row) return null;
-
   return {
-    id: row.id,
-    dealId: row.deal_id,
-    clientId: row.client_id,
     methodType: row.method_type,
-    bankName: row.bank_name ?? null,
+    bankName: row.bank_name,
     maskedRecipient: row.masked_recipient,
-    recipientName: reveal ? (row.recipient_name ?? null) : null,
-    recipientAccount: reveal ? (row.recipient_account ?? null) : null,
-    recipientPhone: reveal ? (row.recipient_phone ?? null) : null,
-    metadata: reveal ? (row.metadata ?? {}) : {},
-    createdAt: row.created_at,
-    revealedToMerchantAt: row.revealed_to_merchant_at ?? null,
-    revealed: reveal,
+    recipientName: row.recipient_name,
+    recipientAccount: row.recipient_account,
+    recipientPhone: row.recipient_phone,
   };
 }
 
-function normalizeDealEvent(row: DealEventRow) {
+function normalizePayoutPart(row: PayoutPartRow) {
   return {
     id: row.id,
-    dealId: row.deal_id,
-    actor: row.actor,
-    actorId: row.actor_id,
-    eventType: row.event_type,
-    previousStatus: row.previous_status,
-    newStatus: row.new_status,
-    payload: row.payload ?? {},
+    sequenceNo: row.sequence_no,
+    amountRub: String(row.amount_rub),
+    methodType: row.method_type,
+    bankName: row.bank_name,
+    proofUrl: row.proof_url,
+    proofReference: row.proof_reference,
+    proofStatus: row.proof_status,
+    sentAt: row.sent_at,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
-function canRevealPaymentDetails(status: DealStatus) {
-  return !["executor_assigned", "dispatching_executor", "waiting_for_usdt", "rate_locked"].includes(status);
+function normalizePayoutPlan(row: PayoutPlanRow, parts: PayoutPartRow[]) {
+  return {
+    id: row.id,
+    partsCount: row.parts_count,
+    totalRubAmount: String(row.total_rub_amount),
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lockedAt: row.locked_at,
+    completedAt: row.completed_at,
+    parts: parts.map(normalizePayoutPart),
+  };
 }
 
-function nextAcceptStatus(status: DealStatus): DealStatus | null {
-  if (status === "executor_assigned") return "executor_accepted";
-  if (status === "usdt_received") return "rub_payout_in_progress";
-  return null;
-}
-
-async function getMerchantDealRow(
+async function getAssignedDeal(
   supabase: SupabaseClient,
   dealId: string,
   merchantId: string,
 ): Promise<ApiResult<DealRow>> {
-  if (!isUuid(dealId)) return { ok: false, status: 400, error: "Deal id must be a UUID." };
-  if (!isUuid(merchantId)) return { ok: false, status: 400, error: "merchantId must be a UUID." };
+  if (!isUuid(dealId)) return normalizedError(400, "invalid_request", "Deal id must be a UUID.");
 
-  const { data, error } = await supabase
-    .from("deals")
-    .select(dealSelect)
-    .eq("id", dealId)
-    .eq("merchant_id", merchantId)
-    .single<DealRow>();
-
-  if (error) return error.code === "PGRST116" ? notFoundError() : databaseError(error.message);
+  const { data, error } = await supabase.from("deals").select(dealSelect).eq("id", dealId).maybeSingle<DealRow>();
+  if (error) return mapDatabaseError(error);
+  if (!data) return normalizedError(404, "not_found", "Deal not found.");
+  const assignment = authorizeMerchantDealAssignment(data.merchant_id, merchantId);
+  if (!assignment.ok) return assignment;
 
   return { ok: true, value: data };
 }
 
-async function getPaymentDetails(
+async function getPayoutPlan(
   supabase: SupabaseClient,
   dealId: string,
-  reveal: boolean,
-): Promise<ApiResult<ReturnType<typeof normalizePaymentDetails>>> {
-  const { data, error } = await supabase
-    .from("payment_details")
-    .select(reveal ? fullPaymentSelect : maskedPaymentSelect)
+): Promise<ApiResult<ReturnType<typeof normalizePayoutPlan> | null>> {
+  const { data: plan, error: planError } = await supabase
+    .from("deal_payout_plans")
+    .select(payoutPlanSelect)
     .eq("deal_id", dealId)
-    .maybeSingle<PaymentDetailsRow>();
+    .maybeSingle<PayoutPlanRow>();
+  if (planError) return mapDatabaseError(planError);
+  if (!plan) return { ok: true, value: null };
 
-  if (error) return databaseError(error.message);
+  const { data: parts, error: partsError } = await supabase
+    .from("deal_payout_parts")
+    .select(payoutPartSelect)
+    .eq("plan_id", plan.id)
+    .order("sequence_no", { ascending: true })
+    .returns<PayoutPartRow[]>();
+  if (partsError) return mapDatabaseError(partsError);
 
-  return { ok: true, value: normalizePaymentDetails(data ?? null, reveal) };
-}
-
-async function getDealEvents(supabase: SupabaseClient, dealId: string) {
-  const { data, error } = await supabase
-    .from("deal_events")
-    .select(eventSelect)
-    .eq("deal_id", dealId)
-    .order("created_at", { ascending: true })
-    .returns<DealEventRow[]>();
-
-  if (error) return databaseError(error.message);
-
-  return { ok: true, value: (data ?? []).map(normalizeDealEvent) } satisfies ApiResult<
-    Array<ReturnType<typeof normalizeDealEvent>>
-  >;
-}
-
-async function writeMerchantEventAndAudit({
-  supabase,
-  deal,
-  merchantId,
-  previousStatus,
-  newStatus,
-  eventType,
-  action,
-  payload,
-}: {
-  supabase: SupabaseClient;
-  deal: DealRow;
-  merchantId: string;
-  previousStatus: DealStatus | null;
-  newStatus: DealStatus | null;
-  eventType: string;
-  action: string;
-  payload: JsonRecord;
-}): Promise<ApiResult<null>> {
-  const eventPayload = {
-    source: "merchant_api_v0",
-    ...payload,
-  };
-
-  const { error: eventError } = await supabase.from("deal_events").insert({
-    deal_id: deal.id,
-    actor: "trader",
-    actor_id: merchantId,
-    event_type: eventType,
-    previous_status: previousStatus,
-    new_status: newStatus,
-    payload: eventPayload,
-  });
-
-  if (eventError) return databaseError(eventError.message);
-
-  const { error: auditError } = await supabase.from("audit_logs").insert({
-    actor_type: "merchant",
-    actor_id: merchantId,
-    action,
-    entity_type: "deal",
-    entity_id: deal.id,
-    deal_id: deal.id,
-    payload: eventPayload,
-  });
-
-  if (auditError) return databaseError(auditError.message);
-
-  return { ok: true, value: null };
-}
-
-export function getMerchantIdFromRequest(request: Request) {
-  const url = new URL(request.url);
-  const merchantId = request.headers.get("x-rivant-merchant-id") ?? url.searchParams.get("merchantId");
-  return merchantId?.trim();
+  return { ok: true, value: normalizePayoutPlan(plan, parts ?? []) };
 }
 
 export function createMerchantSupabaseClient() {
@@ -288,168 +287,138 @@ export function createMerchantSupabaseClient() {
 }
 
 export async function listMerchantDeals(supabase: SupabaseClient, merchantId: string) {
-  if (!isUuid(merchantId)) return { ok: false, status: 400, error: "merchantId must be a UUID." } satisfies ApiResult<never>;
-
   const { data, error } = await supabase
     .from("deals")
     .select(dealSelect)
     .eq("merchant_id", merchantId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .returns<DealRow[]>();
+  if (error) return mapDatabaseError(error);
 
-  if (error) return databaseError(error.message);
-
-  return {
-    ok: true,
-    value: (data ?? []).map((row) => normalizeDealRow(row as DealRow)),
-  } satisfies ApiResult<Array<ReturnType<typeof normalizeDealRow>>>;
+  return { ok: true, value: (data ?? []).map((row) => normalizeDeal(row)) } satisfies ApiResult<
+    Array<ReturnType<typeof normalizeDeal>>
+  >;
 }
 
-export async function readMerchantDeal(
-  supabase: SupabaseClient,
-  dealId: string,
-  merchantId: string,
-): Promise<ApiResult<NormalizedMerchantDeal>> {
-  const deal = await getMerchantDealRow(supabase, dealId, merchantId);
+export async function readMerchantDeal(supabase: SupabaseClient, dealId: string, merchantId: string) {
+  const deal = await getAssignedDeal(supabase, dealId, merchantId);
   if (!deal.ok) return deal;
 
-  const reveal = canRevealPaymentDetails(deal.value.status);
-  const [paymentDetails, events] = await Promise.all([
-    getPaymentDetails(supabase, deal.value.id, reveal),
-    getDealEvents(supabase, deal.value.id),
-  ]);
+  const paymentDetailsPromise = canRevealMerchantPaymentDetails(deal.value.merchant_accepted_at)
+    ? supabase
+        .from("payment_details")
+        .select(paymentDetailsSelect)
+        .eq("deal_id", dealId)
+        .maybeSingle<PaymentDetailsRow>()
+    : Promise.resolve({ data: null, error: null });
 
-  if (!paymentDetails.ok) return paymentDetails;
-  if (!events.ok) return events;
+  const [paymentDetails, payoutPlan] = await Promise.all([paymentDetailsPromise, getPayoutPlan(supabase, dealId)]);
+  if (paymentDetails.error) return mapDatabaseError(paymentDetails.error);
+  if (!payoutPlan.ok) return payoutPlan;
 
   return {
     ok: true,
     value: {
-      ...normalizeDealRow(deal.value),
-      paymentDetails: paymentDetails.value,
-      events: events.value,
+      ...normalizeDeal(deal.value),
+      paymentDetails: normalizePaymentDetails(paymentDetails.data ?? null),
+      payoutPlan: payoutPlan.value,
     },
-  } satisfies ApiResult<NormalizedMerchantDeal>;
+  } satisfies ApiResult<unknown>;
 }
 
-export async function acceptMerchantDeal(
+async function runSimpleMutation(
   supabase: SupabaseClient,
+  rpcName: (typeof merchantRpcNames)[keyof typeof merchantRpcNames],
   dealId: string,
   merchantId: string,
-): Promise<ApiResult<NormalizedMerchantDeal>> {
-  const current = await getMerchantDealRow(supabase, dealId, merchantId);
-  if (!current.ok) return current;
+  requestId: string,
+) {
+  const assignedDeal = await getAssignedDeal(supabase, dealId, merchantId);
+  if (!assignedDeal.ok) return assignedDeal;
 
-  const newStatus = nextAcceptStatus(current.value.status);
-  if (!newStatus || !canTransitionDealStatus(current.value.status, newStatus, "trader")) {
-    return {
-      ok: false,
-      status: 409,
-      error: `Merchant accept is not allowed from ${current.value.status}.`,
-    } satisfies ApiResult<never>;
-  }
-
-  const now = new Date().toISOString();
-  const { data, error } = await supabase
-    .from("deals")
-    .update({
-      status: newStatus,
-      merchant_accepted_at: now,
-    })
-    .eq("id", dealId)
-    .eq("merchant_id", merchantId)
-    .select(dealSelect)
-    .single<DealRow>();
-
-  if (error) return databaseError(error.message);
-
-  const { error: revealError } = await supabase
-    .from("payment_details")
-    .update({ revealed_to_merchant_at: now })
-    .eq("deal_id", dealId);
-
-  if (revealError) return databaseError(revealError.message);
-
-  const written = await writeMerchantEventAndAudit({
-    supabase,
-    deal: data,
-    merchantId,
-    previousStatus: current.value.status,
-    newStatus,
-    eventType: "merchant_accepted",
-    action: "merchant_accepted",
-    payload: {
-      previousStatus: current.value.status,
-      newStatus,
-      paymentDetailsRevealed: true,
-    },
-  });
-
-  if (!written.ok) return written;
-
-  const paymentAudit = await writeMerchantEventAndAudit({
-    supabase,
-    deal: data,
-    merchantId,
-    previousStatus: newStatus,
-    newStatus,
-    eventType: "status_changed",
-    action: "payment_details_revealed",
-    payload: {
-      paymentDetailsRevealed: true,
-      revealedAt: now,
-    },
-  });
-
-  if (!paymentAudit.ok) return paymentAudit;
-
+  const { error } = await supabase.rpc(rpcName, buildSimpleMerchantRpcArgs(dealId, merchantId, requestId));
+  if (error) return mapDatabaseError(error);
   return readMerchantDeal(supabase, dealId, merchantId);
 }
 
-export async function markMerchantDealPaid(
+export function acceptMerchantDeal(supabase: SupabaseClient, dealId: string, merchantId: string, requestId: string) {
+  return runSimpleMutation(supabase, merchantRpcNames.accept, dealId, merchantId, requestId);
+}
+
+export function lockMerchantPayoutPlan(
   supabase: SupabaseClient,
   dealId: string,
   merchantId: string,
-): Promise<ApiResult<NormalizedMerchantDeal>> {
-  const current = await getMerchantDealRow(supabase, dealId, merchantId);
-  if (!current.ok) return current;
+  requestId: string,
+) {
+  return runSimpleMutation(supabase, merchantRpcNames.lockPayoutPlan, dealId, merchantId, requestId);
+}
 
-  if (!canTransitionDealStatus(current.value.status, "rub_sent", "trader")) {
-    return {
-      ok: false,
-      status: 409,
-      error: `Merchant mark-paid is not allowed from ${current.value.status}.`,
-    } satisfies ApiResult<never>;
+export function startMerchantPayout(supabase: SupabaseClient, dealId: string, merchantId: string, requestId: string) {
+  return runSimpleMutation(supabase, merchantRpcNames.startPayout, dealId, merchantId, requestId);
+}
+
+export function markMerchantFiatSent(supabase: SupabaseClient, dealId: string, merchantId: string, requestId: string) {
+  return runSimpleMutation(supabase, merchantRpcNames.markFiatSent, dealId, merchantId, requestId);
+}
+
+export function confirmMerchantUsdt(supabase: SupabaseClient, dealId: string, merchantId: string, requestId: string) {
+  return runSimpleMutation(supabase, merchantRpcNames.confirmUsdt, dealId, merchantId, requestId);
+}
+
+export async function createMerchantPayoutPlan(
+  supabase: SupabaseClient,
+  dealId: string,
+  merchantId: string,
+  requestId: string,
+  input: PayoutPlanInput,
+) {
+  const assignedDeal = await getAssignedDeal(supabase, dealId, merchantId);
+  if (!assignedDeal.ok) return assignedDeal;
+
+  const { error } = await supabase.rpc(
+    merchantRpcNames.createPayoutPlan,
+    buildPayoutPlanRpcArgs(dealId, merchantId, requestId, input),
+  );
+  if (error) return mapDatabaseError(error);
+  return readMerchantDeal(supabase, dealId, merchantId);
+}
+
+export async function markMerchantPayoutPartSent(
+  supabase: SupabaseClient,
+  dealId: string,
+  merchantId: string,
+  partId: string,
+  requestId: string,
+  input: MarkPartSentInput,
+) {
+  if (!isUuid(partId)) return normalizedError(400, "invalid_request", "Payout part id must be a UUID.");
+
+  if (input.proofUrl) {
+    const configuredHosts = (process.env.PAYOUT_PROOF_ALLOWED_HOSTS ?? "")
+      .split(",")
+      .map((host) => host.trim())
+      .filter(Boolean);
+    const supabaseHost = (() => {
+      try {
+        return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname;
+      } catch {
+        return "";
+      }
+    })();
+    const allowedHosts = [...configuredHosts, ...(supabaseHost ? [supabaseHost] : [])];
+    if (!isAllowedProofUrl(input.proofUrl, allowedHosts)) {
+      return normalizedError(400, "invalid_request", "proofUrl host is not allowed.");
+    }
   }
 
-  const now = new Date().toISOString();
-  const { data, error } = await supabase
-    .from("deals")
-    .update({
-      status: "rub_sent",
-      rub_sent_at: now,
-    })
-    .eq("id", dealId)
-    .eq("merchant_id", merchantId)
-    .select(dealSelect)
-    .single<DealRow>();
+  const assignedDeal = await getAssignedDeal(supabase, dealId, merchantId);
+  if (!assignedDeal.ok) return assignedDeal;
 
-  if (error) return databaseError(error.message);
-
-  const written = await writeMerchantEventAndAudit({
-    supabase,
-    deal: data,
-    merchantId,
-    previousStatus: current.value.status,
-    newStatus: "rub_sent",
-    eventType: "merchant_marked_rub_sent",
-    action: "merchant_marked_rub_sent",
-    payload: {
-      previousStatus: current.value.status,
-      newStatus: "rub_sent",
-    },
-  });
-
-  if (!written.ok) return written;
-
+  const { error } = await supabase.rpc(
+    merchantRpcNames.markPartSent,
+    buildMarkPartSentRpcArgs(dealId, merchantId, partId, requestId, input),
+  );
+  if (error) return mapDatabaseError(error);
   return readMerchantDeal(supabase, dealId, merchantId);
 }

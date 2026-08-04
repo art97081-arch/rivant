@@ -1,29 +1,43 @@
-import { NextResponse } from "next/server";
-
+import { resolveCreateRequestId } from "@/lib/api/client-api-contract";
+import { clientApiJson, requireClientActor, requireSameOrigin } from "@/lib/api/client-route";
 import { createDealInDatabase, createDealsSupabaseClient, parseCreateDealPayload } from "@/lib/api/deals";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const actor = requireClientActor(request);
+  if (!actor.ok) return clientApiJson({ error: actor.error }, { status: actor.status });
+
+  const sameOrigin = requireSameOrigin(request);
+  if (!sameOrigin.ok) return clientApiJson({ error: sameOrigin.error }, { status: sameOrigin.status });
+
   let payload: unknown;
 
   try {
     payload = await request.json();
   } catch {
-    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+    return clientApiJson({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
   const parsed = parseCreateDealPayload(payload);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  if (!parsed.ok) return clientApiJson({ error: parsed.error }, { status: parsed.status });
+
+  const requestId = resolveCreateRequestId(request.headers.get("idempotency-key"), parsed.value.requestId);
+  if (!requestId.ok) return clientApiJson({ error: requestId.error }, { status: requestId.status });
 
   try {
-    const result = await createDealInDatabase(createDealsSupabaseClient(), parsed.value);
+    const result = await createDealInDatabase(
+      createDealsSupabaseClient(),
+      parsed.value,
+      actor.value.subjectId,
+      requestId.value,
+    );
 
-    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    if (!result.ok) return clientApiJson({ error: result.error }, { status: result.status });
 
-    return NextResponse.json({ deal: result.value }, { status: 201 });
+    return clientApiJson({ deal: result.value }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to create deal.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Client deal creation failed.", error);
+    return clientApiJson({ error: "Failed to create deal." }, { status: 500 });
   }
 }
