@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string; partId: string }> };
 
 export async function POST(request: Request, context: RouteContext) {
-  const mutation = requireMerchantMutation(request);
+  const mutation = await requireMerchantMutation(request);
   if (!mutation.ok) return merchantApiJson({ error: mutation.error }, { status: mutation.status });
 
   let payload: unknown;

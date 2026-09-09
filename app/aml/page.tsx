@@ -1,134 +1,83 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2, Search, ShieldCheck, WalletCards } from "lucide-react";
-import { amlPreviewResult, amlPromo } from "@/lib/mock-data";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
+import { FileSearch, ShieldCheck } from "lucide-react";
 
-type Mode = "wallet" | "transaction";
+import { AuthGate } from "@/components/auth/auth-gate";
+import { ClientApiError, readClientAmlChecks } from "@/lib/client-ui-api";
 
-const categories = [
-  { label: "Санкционные списки", value: amlPreviewResult.sanctions },
-  { label: "Миксеры", value: amlPreviewResult.mixer },
-  { label: "Мошеннические адреса", value: amlPreviewResult.scamFraud },
-];
-
-const amlValueLabels = {
-  found: "найдено",
-  "not found": "не найдено",
-} as const;
-
-const riskLevelLabels = {
-  "Low risk": "Низкий риск",
-  "Medium risk": "Средний риск",
-  "High risk": "Высокий риск",
-} as const;
+const IS_EXPLICIT_MOCK_MODE = process.env.NEXT_PUBLIC_APP_MODE === "mock";
 
 export default function AmlPage() {
-  const [mode, setMode] = useState<Mode>("wallet");
+  const [loading, setLoading] = useState(!IS_EXPLICIT_MOCK_MODE);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (IS_EXPLICIT_MOCK_MODE) return;
+    const controller = new AbortController();
+    void readClientAmlChecks(controller.signal)
+      .then(() => {
+        setAccessDenied(false);
+        setError("");
+      })
+      .catch((loadError) => {
+        if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+        if (loadError instanceof ClientApiError && (loadError.status === 401 || loadError.status === 403)) {
+          setAccessDenied(true);
+        } else {
+          setError("Не удалось проверить историю AML. Попробуйте позже.");
+        }
+      })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, []);
+
+  if (accessDenied) {
+    return <AuthGate message="AML доступен после входа через Client Auth v1." previewRole="client" />;
+  }
+  if (loading) {
+    return <div className="grid min-h-[58vh] place-items-center text-sm font-bold text-slate-500">Загружаем AML…</div>;
+  }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <section className="relative overflow-hidden rounded-[30px] border border-white/10 bg-[#0B111A] p-5 text-white shadow-[0_26px_80px_rgba(11,17,26,0.24)] lg:p-7">
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#15BDEB]/20 blur-3xl" />
-          <div className="absolute bottom-0 left-14 h-24 w-80 rounded-full bg-[#B6FF3B]/12 blur-3xl" />
-        </div>
-        <div className="relative grid gap-6 lg:grid-cols-[0.85fr_1fr] lg:items-start">
-          <div>
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#15BDEB] text-[#06111D]">
-              <ShieldCheck size={24} />
-            </div>
-            <h1 className="mt-5 text-4xl font-black leading-tight">{amlPromo.title}</h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">{amlPromo.text}</p>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-400">
-              Проверка помогает оценить риск до перевода USDT в сделку Rivant.
-            </p>
-          </div>
-
-          <div className="rounded-[26px] border border-white/10 bg-white/[0.07] p-4">
-            <div className="grid grid-cols-2 gap-2 rounded-full border border-white/10 bg-[#101722] p-1">
-              <ModeButton active={mode === "wallet"} onClick={() => setMode("wallet")}>
-                <WalletCards size={15} />
-                Проверка кошелька
-              </ModeButton>
-              <ModeButton active={mode === "transaction"} onClick={() => setMode("transaction")}>
-                <Search size={15} />
-                Проверка транзакции
-              </ModeButton>
-            </div>
-
-            <label className="mt-4 block rounded-2xl border border-white/10 bg-[#101722] p-3">
-              <span className="text-xs font-black uppercase tracking-[0.12em] text-slate-400">
-                {mode === "wallet" ? "Адрес кошелька" : "Хеш транзакции"}
-              </span>
-              <input
-                defaultValue={
-                  mode === "wallet" ? "TQ8nRivantTRC20xK7p4Yz92Lp6A" : "0x8f2b7c4a91d6e3f05a2b7c9d1e8f4a6b3c2d9e0f"
-                }
-                aria-label={mode === "wallet" ? "Адрес кошелька" : "Хеш транзакции"}
-                className="mt-3 h-12 w-full bg-transparent text-sm font-bold text-white outline-none placeholder:text-slate-500"
-              />
-            </label>
-
-            <Button className="mt-3 w-full">{mode === "wallet" ? amlPromo.walletCta : amlPromo.transactionCta}</Button>
-          </div>
-        </div>
-      </section>
-
-      <section className="grid gap-4 lg:grid-cols-[0.8fr_1fr]">
-        <div className="rounded-[26px] border border-[#E3E7EE] bg-white p-5 shadow-[0_14px_38px_rgba(15,23,42,0.06)]">
-          <div className="text-xs font-black uppercase tracking-[0.14em] text-[#667085]">Предварительный результат</div>
-          <div className="mt-3 flex items-end gap-3">
-            <div className="text-5xl font-black text-[#111827]">{amlPreviewResult.riskScore}</div>
-            <div className="pb-1 text-lg font-black text-[#667085]">/100</div>
-            <span className="mb-1 rounded-full border border-[#B6FF3B]/50 bg-[#B6FF3B]/20 px-3 py-1 text-xs font-black text-[#476A00]">
-              {riskLevelLabels[amlPreviewResult.riskLevel]}
+    <div className="mx-auto max-w-4xl" data-testid="client-aml-read-model">
+      <section className="overflow-hidden rounded-[28px] border border-[#E1E8F0] bg-white shadow-[0_18px_55px_rgba(15,23,42,0.07)]">
+        <div className="border-b border-[#E8EDF3] bg-[radial-gradient(circle_at_92%_0%,rgba(25,118,210,0.12),transparent_35%)] px-5 py-6 sm:px-8 sm:py-8">
+          <div className="flex items-start gap-4">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#EAF4FD] text-[#1976D2]">
+              <ShieldCheck size={23} />
             </span>
+            <div>
+              <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[#1976D2]">Client Security</p>
+              <h1 className="mt-2 text-3xl font-black tracking-[-0.035em] text-[#0B1728]">AML-проверки</h1>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
+                Здесь будет храниться история реально выполненных проверок вашего аккаунта.
+              </p>
+            </div>
           </div>
-          <p className="mt-4 text-sm leading-6 text-[#667085]">Рекомендация: {amlPreviewResult.recommendation}</p>
         </div>
 
-        <div className="rounded-[26px] border border-[#E3E7EE] bg-white p-5 shadow-[0_14px_38px_rgba(15,23,42,0.06)]">
-          <h2 className="text-xl font-black text-[#111827]">Категории риска</h2>
-          <div className="mt-4 grid gap-2 sm:grid-cols-3">
-            {categories.map((item) => (
-              <div key={item.label} className="min-h-[112px] rounded-2xl border border-[#E3E7EE] bg-[#F3F5F8] p-3">
-                <CheckCircle2 size={18} className="text-emerald-600" />
-                <div className="mt-3 text-sm font-black text-[#111827]">{item.label}</div>
-                <div className="mt-1 text-sm font-bold text-[#667085]">{amlValueLabels[item.value]}</div>
-              </div>
-            ))}
+        <div className="grid min-h-80 place-items-center px-6 py-12 text-center">
+          <div className="max-w-md">
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-[22px] bg-slate-100 text-slate-500">
+              <FileSearch size={28} />
+            </span>
+            <h2 className="mt-5 text-xl font-black text-[#0B1728]">История пока пуста</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">Проверки AML появятся здесь после их выполнения.</p>
+            {error ? (
+              <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {IS_EXPLICIT_MOCK_MODE ? (
+              <span className="mt-4 inline-flex rounded-full bg-violet-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.12em] text-violet-700">
+                Mock mode · без demo records
+              </span>
+            ) : null}
           </div>
-          <p className="mt-4 rounded-2xl border border-[#E3E7EE] bg-[#F3F5F8] p-3 text-xs leading-5 text-[#667085]">
-            AML Check не является юридическим заключением. Результат носит информационный характер.
-          </p>
         </div>
       </section>
     </div>
-  );
-}
-
-function ModeButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 text-sm font-black transition",
-        active ? "bg-[#15BDEB] text-[#06111D]" : "text-slate-300 hover:bg-white/[0.08] hover:text-white",
-      )}
-    >
-      {children}
-    </button>
   );
 }

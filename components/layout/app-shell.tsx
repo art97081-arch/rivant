@@ -16,12 +16,15 @@ import {
   Settings,
   ShieldAlert,
   UserCircle,
+  UserPlus,
   WalletCards,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { demoFlowInstruction } from "@/lib/demo-flow";
 import { useMockStore } from "@/lib/mock-store";
+import { useAuthV1 } from "@/lib/auth/auth-v1-client";
+import { readClientAccessStatus } from "@/lib/client-ui-api";
 import type { Deal, MockRole } from "@/lib/types";
 
 type NavItem = {
@@ -39,6 +42,22 @@ function zoneForPath(pathname: string) {
   if (pathname.startsWith("/admin")) return "admin";
   if (pathname.startsWith("/merchant")) return "merchant";
   return "client";
+}
+
+function bypassesAppShell(pathname: string) {
+  return (
+    pathname === "/beta-access" ||
+    pathname === "/login" ||
+    pathname.startsWith("/merchant/login") ||
+    pathname.startsWith("/merchant/register") ||
+    pathname.startsWith("/merchant/setup-2fa") ||
+    pathname.startsWith("/merchant/verify-2fa") ||
+    pathname.startsWith("/merchant/pending-activation") ||
+    pathname.startsWith("/client/setup-2fa") ||
+    pathname.startsWith("/client/verify-2fa") ||
+    pathname.startsWith("/staff/") ||
+    pathname.startsWith("/control/")
+  );
 }
 
 function titleForPath(pathname: string) {
@@ -84,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     deals,
     lastDealId,
     login,
-    logout,
+    logout: logoutMock,
     createDemoDeal,
     advanceClientSentUsdt,
     merchantAcceptDemoDeal,
@@ -93,14 +112,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     clientConfirmRubReceived,
     resetDemoDealFlow,
   } = useMockStore();
+  const { user: authV1User, logout: logoutAuthV1 } = useAuthV1();
   const [clientMenuOpen, setClientMenuOpen] = useState(false);
+  const [legacyClientAccess, setLegacyClientAccess] = useState(false);
   const clientMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const clientMenuRef = useRef<HTMLElement>(null);
   const zone = zoneForPath(pathname);
+  const shellBypassed = bypassesAppShell(pathname);
+  const clientAuthenticated =
+    (authV1User?.role === "client" && authV1User.status === "active") ||
+    (IS_EXPLICIT_MOCK_MODE && authState.user?.role === "client") ||
+    legacyClientAccess;
+
+  const beginClientLogin = () => {
+    if (IS_EXPLICIT_MOCK_MODE) login("client");
+    else router.push("/login");
+  };
+
+  const endAuthSession = async (nextPath = "/login") => {
+    if (!authV1User && IS_EXPLICIT_MOCK_MODE) logoutMock();
+    else if (!(await logoutAuthV1())) return;
+    router.push(nextPath);
+  };
 
   useEffect(() => {
     setClientMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (shellBypassed || zone !== "client" || IS_EXPLICIT_MOCK_MODE || authV1User) {
+      setLegacyClientAccess(false);
+      return;
+    }
+    let cancelled = false;
+    void readClientAccessStatus().then((authenticated) => {
+      if (!cancelled) setLegacyClientAccess(authenticated);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authV1User, shellBypassed, zone]);
 
   useEffect(() => {
     if (!clientMenuOpen) return;
@@ -151,13 +202,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [clientMenuOpen]);
 
-  if (pathname === "/beta-access") return children;
+  if (shellBypassed) return children;
 
   const clientTabs: NavItem[] = [
     { href: "/", label: "Обмен", icon: CircleDollarSign },
-    { href: "/orders", label: "Сделки", icon: Clock3 },
-    { href: "/aml", label: "AML", icon: ShieldAlert },
-    { href: "/support", label: "Поддержка", icon: Headphones },
+    ...(clientAuthenticated
+      ? [
+          { href: "/orders", label: "Сделки", icon: Clock3 },
+          { href: "/aml", label: "AML", icon: ShieldAlert },
+          { href: "/support", label: "Поддержка", icon: Headphones },
+        ]
+      : []),
   ];
   const merchantNav: NavItem[] = [
     { href: "/merchant", label: "Обзор", icon: LayoutDashboard },
@@ -171,6 +226,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
   const adminNav: NavItem[] = [
     { href: "/admin", label: "Очереди", icon: LayoutDashboard },
+    { href: "/admin/access", label: "Команда / Доступы", icon: UserPlus },
     { href: "/admin/deals", label: "Сделки", icon: ListChecks },
     { href: "/admin/overdue", label: "Просрочки", icon: Clock3 },
     { href: "/admin/support", label: "Обращения", icon: Headphones },
@@ -191,12 +247,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ? adminNav
         : zone === "support"
           ? supportNav
-          : [
-              { href: "/", label: "Обмен", icon: CircleDollarSign },
-              { href: "/orders", label: "Сделки", icon: Clock3 },
-              { href: "/aml", label: "AML", icon: ShieldAlert },
-              { href: "/support", label: "Поддержка", icon: Headphones },
-            ];
+          : clientTabs;
 
   // Temporary mock role gate for preview only. This is not production auth or a security boundary.
   if (IS_EXPLICIT_MOCK_MODE && requiredMockRole && authState.user?.role !== requiredMockRole) {
@@ -243,7 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 })}
               </nav>
               <div className="rivant-client-actions flex flex-wrap items-center justify-end gap-2">
-                {authState.isAuthenticated ? (
+                {clientAuthenticated ? (
                   <>
                     <Link
                       href="/account"
@@ -255,7 +306,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       Аккаунт
                     </Link>
                     <button
-                      onClick={logout}
+                      onClick={() => void endAuthSession()}
                       className="rounded-full px-2 py-2 text-sm font-bold text-slate-400 transition hover:text-slate-700"
                     >
                       Выйти
@@ -263,7 +314,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </>
                 ) : (
                   <button
-                    onClick={() => login()}
+                    onClick={beginClientLogin}
                     className="rounded-full bg-[#1976D2] px-5 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(25,118,210,0.20)] transition hover:bg-[#1269BE]"
                   >
                     Войти
@@ -273,7 +324,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <MobileTopBar>
               <div className="flex items-center gap-2">
-                {authState.isAuthenticated ? (
+                {clientAuthenticated ? (
                   <Link
                     href="/account"
                     className="inline-flex min-h-10 items-center rounded-full bg-[#F1F4F8] px-4 text-xs font-black text-[#0A1526]"
@@ -283,7 +334,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => login()}
+                    onClick={beginClientLogin}
                     className="inline-flex min-h-10 items-center rounded-full bg-[#F1F4F8] px-4 text-xs font-black text-[#0A1526]"
                   >
                     Войти
@@ -329,7 +380,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {children}
           </main>
         </div>
-        <MobileBottomNav pathname={pathname} items={mobileNavItems} />
+        {mobileNavItems.length > 1 ? <MobileBottomNav pathname={pathname} items={mobileNavItems} /> : null}
         {clientMenuOpen ? (
           <div className="fixed inset-0 z-[100] flex justify-end bg-slate-950/30 backdrop-blur-sm" role="presentation">
             <button
@@ -381,7 +432,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 })}
               </nav>
               <div className="mt-auto border-t border-slate-100 pt-4">
-                {authState.isAuthenticated ? (
+                {clientAuthenticated ? (
                   <>
                     <Link
                       href="/account"
@@ -393,7 +444,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={() => {
-                        logout();
+                        void endAuthSession();
                         setClientMenuOpen(false);
                       }}
                       className="min-h-11 w-full text-left px-3 text-sm font-bold text-slate-400"
@@ -405,7 +456,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => {
-                      login();
+                      beginClientLogin();
                       setClientMenuOpen(false);
                     }}
                     className="min-h-12 w-full rounded-2xl bg-[#1976D2] px-4 text-sm font-black text-white"
@@ -492,6 +543,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-blue-700">
                   <ShieldAlert size={14} /> Защищённая API-сессия
                 </span>
+              ) : null}
+              {!IS_EXPLICIT_MOCK_MODE && authV1User ? (
+                <button
+                  type="button"
+                  onClick={() => void endAuthSession(zone === "merchant" ? "/merchant/login" : "/control/login")}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 transition hover:border-slate-300 hover:text-slate-950"
+                >
+                  Выйти
+                </button>
               ) : null}
             </div>
           </div>

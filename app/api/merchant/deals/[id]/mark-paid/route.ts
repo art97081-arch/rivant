@@ -7,7 +7,7 @@ type MerchantMarkPaidRouteContext = { params: Promise<{ id: string }> };
 
 /** Compatibility alias for the old UI. It executes the v1 RPC and cannot bypass payout-plan checks. */
 export async function POST(request: Request, context: MerchantMarkPaidRouteContext) {
-  const mutation = requireMerchantMutation(request);
+  const mutation = await requireMerchantMutation(request);
   if (!mutation.ok) return merchantApiJson({ error: mutation.error }, { status: mutation.status });
 
   const { id } = await context.params;

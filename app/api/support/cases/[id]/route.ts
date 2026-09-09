@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, context: RouteContext) {
-  const actor = requireSupportActor(request);
+  const actor = await requireSupportActor(request);
   if (!actor.ok) return supportApiJson({ error: actor.error }, { status: actor.status });
   const { id } = await context.params;
   try {

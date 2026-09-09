@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, context: RouteContext) {
-  const actor = requireAdminActor(request);
+  const actor = await requireAdminActor(request);
   if (!actor.ok) return adminApiJson({ error: actor.error }, { status: actor.status });
   const { id } = await context.params;
   try {

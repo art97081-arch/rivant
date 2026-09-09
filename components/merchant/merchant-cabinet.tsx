@@ -232,20 +232,26 @@ function useMerchantQueue() {
           }
         }),
       );
+      if (controller.signal.aborted) return;
       setDeals(detailed);
       setError(null);
     } catch (caughtError) {
-      if (!(caughtError instanceof DOMException && caughtError.name === "AbortError")) setError(caughtError);
+      if (!controller.signal.aborted) setError(caughtError);
     } finally {
-      requestRef.current = null;
-      setLoading(false);
-      setRefreshing(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void load(true);
-    return () => requestRef.current?.abort();
+    return () => {
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -420,18 +426,27 @@ export function MerchantCabinetDealRoom({ id }: { id: string }) {
     else setRefreshing(true);
     try {
       const nextDeal = await readMerchantUiDeal(id, controller.signal);
+      if (controller.signal.aborted) return;
       setDeal(nextDeal);
       setError(null);
     } catch (caughtError) {
-      if (!(caughtError instanceof DOMException && caughtError.name === "AbortError")) setError(caughtError);
+      if (!controller.signal.aborted) setError(caughtError);
     } finally {
-      requestRef.current = null;
-      setLoading(false);
-      setRefreshing(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [id]);
 
-  useEffect(() => { void load(true); return () => requestRef.current?.abort(); }, [load]);
+  useEffect(() => {
+    void load(true);
+    return () => {
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
+  }, [load]);
   useEffect(() => {
     if (!deal || terminalStatuses.has(deal.status)) return;
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(false); }, POLLING_INTERVAL_MS);

@@ -104,20 +104,27 @@ function useMerchantSectionDeals() {
     if (initial) setLoading(true);
     else setRefreshing(true);
     try {
-      setDeals(await listMerchantUiDeals(controller.signal));
+      const nextDeals = await listMerchantUiDeals(controller.signal);
+      if (controller.signal.aborted) return;
+      setDeals(nextDeals);
       setError(null);
     } catch (caughtError) {
-      if (!(caughtError instanceof DOMException && caughtError.name === "AbortError")) setError(caughtError);
+      if (!controller.signal.aborted) setError(caughtError);
     } finally {
-      requestRef.current = null;
-      setLoading(false);
-      setRefreshing(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void load(true);
-    return () => requestRef.current?.abort();
+    return () => {
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
   }, [load]);
 
   useEffect(() => {

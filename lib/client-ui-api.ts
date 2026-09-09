@@ -62,6 +62,54 @@ export type ClientApiDeal = {
 
 type DealEnvelope = { deal?: ClientApiDeal; error?: string };
 
+type GuestStatusEnvelope = { enabled?: boolean };
+
+export type ClientPricingPreview = {
+  rate: string;
+  usdtAmount: string;
+  quoteCreatedAt: string;
+  quoteExpiresAt: string;
+};
+
+export type ClientDealListItem = {
+  id: string;
+  publicId: string;
+  status: DealLifecycleStatus;
+  rubAmount: number;
+  usdtAmount: number;
+  network: UsdtNetwork;
+  createdAt: string;
+  paymentMethod: {
+    methodType: "bank" | "sbp" | "card";
+    bankName: string | null;
+    maskedRecipient: string;
+  } | null;
+};
+
+export type ClientAccountReadModel = {
+  displayName: string | null;
+  accountStatus: "pending_mfa" | "pending_activation" | "active" | "suspended";
+  profileStatus: string;
+  primaryAuthMethod: "telegram" | "email" | "phone";
+  authMethods: Array<{
+    provider: "telegram" | "email" | "phone";
+    created_at: string;
+    last_login_at: string;
+  }>;
+  mfaEnabled: boolean;
+  securityState: "protected" | "action_required" | "suspended";
+};
+
+type PricingPreviewEnvelope = {
+  quote?: ClientPricingPreview;
+  error?: string;
+};
+
+type ActiveGuestDealEnvelope = {
+  activeDeal?: { id: string; path: string; status: DealLifecycleStatus } | null;
+  error?: string;
+};
+
 export class ClientApiError extends Error {
   constructor(
     public readonly status: number,
@@ -99,6 +147,21 @@ export function clientErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+export async function readPricingPreview(rubAmount: string, signal?: AbortSignal) {
+  const response = await fetch("/api/pricing/preview", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rubAmount }),
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as PricingPreviewEnvelope;
+  if (!response.ok || !payload.quote) {
+    throw new ClientApiError(response.status, payload.error ?? "Pricing preview is unavailable.");
+  }
+  return payload.quote;
+}
+
 export async function createClientDeal(input: {
   rubAmount: string;
   network: UsdtNetwork;
@@ -121,6 +184,126 @@ export async function createClientDeal(input: {
   return ensureDeal(response, await readJson(response));
 }
 
+export async function readGuestDealStatus() {
+  const response = await fetch("/api/guest/status", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) return false;
+  const payload = (await response.json().catch(() => ({}))) as GuestStatusEnvelope;
+  return payload.enabled === true;
+}
+
+export async function readClientAccessStatus() {
+  const response = await fetch("/api/client/access", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) return false;
+  const payload = (await response.json().catch(() => ({}))) as { authenticated?: boolean };
+  return payload.authenticated === true;
+}
+
+export async function readClientDeals(offset = 0, limit = 20, signal?: AbortSignal) {
+  const response = await fetch(`/api/client/deals?offset=${offset}&limit=${limit}`, {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    deals?: ClientDealListItem[];
+    nextOffset?: number | null;
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(payload.deals)) {
+    throw new ClientApiError(response.status, payload.error ?? "Client deals are unavailable.");
+  }
+  return { deals: payload.deals, nextOffset: payload.nextOffset ?? null };
+}
+
+export async function readClientAccount(signal?: AbortSignal) {
+  const response = await fetch("/api/client/account", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    account?: ClientAccountReadModel;
+    error?: string;
+  };
+  if (!response.ok || !payload.account) {
+    throw new ClientApiError(response.status, payload.error ?? "Client account is unavailable.");
+  }
+  return payload.account;
+}
+
+export async function readClientAmlChecks(signal?: AbortSignal) {
+  const response = await fetch("/api/client/aml", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as { checks?: unknown[]; error?: string };
+  if (!response.ok || !Array.isArray(payload.checks)) {
+    throw new ClientApiError(response.status, payload.error ?? "AML data is unavailable.");
+  }
+  return payload.checks;
+}
+
+export async function readActiveGuestDeal(signal?: AbortSignal) {
+  const response = await fetch("/api/guest/deals/active", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as ActiveGuestDealEnvelope;
+  if (!response.ok) throw new ClientApiError(response.status, payload.error ?? "Failed to restore guest deal.");
+  return payload.activeDeal ?? null;
+}
+
+export async function ensureGuestDealSession(signal?: AbortSignal) {
+  const response = await fetch("/api/guest/session", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  const payload = (await response.json().catch(() => ({}))) as { ready?: boolean; error?: string };
+  if (!response.ok || payload.ready !== true) {
+    throw new ClientApiError(response.status, payload.error ?? "Failed to initialize guest session.");
+  }
+}
+
+export async function createGuestDeal(input: {
+  rubAmount: string;
+  network: UsdtNetwork;
+  paymentDetails: ClientPaymentDetails;
+  telegramHandle: string;
+  requestId: string;
+}) {
+  const response = await fetch("/api/guest/deals", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "content-type": "application/json",
+      "idempotency-key": input.requestId,
+    },
+    body: JSON.stringify({
+      rubAmount: input.rubAmount,
+      network: input.network,
+      paymentDetails: input.paymentDetails,
+      telegramHandle: input.telegramHandle,
+    }),
+  });
+  return ensureDeal(response, await readJson(response));
+}
+
 export async function readClientDeal(dealId: string, signal?: AbortSignal) {
   const response = await fetch(`/api/deals/${encodeURIComponent(dealId)}`, {
     method: "GET",
@@ -131,11 +314,7 @@ export async function readClientDeal(dealId: string, signal?: AbortSignal) {
   return ensureDeal(response, await readJson(response));
 }
 
-export async function mutateClientDeal(
-  dealId: string,
-  action: "report-usdt-sent" | "confirm",
-  requestId: string,
-) {
+export async function mutateClientDeal(dealId: string, action: "report-usdt-sent" | "confirm", requestId: string) {
   const response = await fetch(`/api/deals/${encodeURIComponent(dealId)}/${action}`, {
     method: "POST",
     credentials: "same-origin",

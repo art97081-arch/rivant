@@ -5,7 +5,7 @@ import { parseSupportCaseFilters } from "@/lib/api/support-api-contract";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const actor = requireAdminActor(request);
+  const actor = await requireAdminActor(request);
   if (!actor.ok) return adminApiJson({ error: actor.error }, { status: actor.status });
   const filters = parseSupportCaseFilters(request.url);
   if (!filters.ok) return adminApiJson({ error: filters.error }, { status: filters.status });

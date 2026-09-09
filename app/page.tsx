@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -15,7 +16,19 @@ import {
 } from "lucide-react";
 import { paymentMethods, rivantRate } from "@/lib/mock-data";
 import { useMockStore } from "@/lib/mock-store";
-import { ClientApiError, clientErrorMessage, createClientDeal } from "@/lib/client-ui-api";
+import {
+  ClientApiError,
+  clientErrorMessage,
+  createClientDeal,
+  createGuestDeal,
+  ensureGuestDealSession,
+  readActiveGuestDeal,
+  readClientAccessStatus,
+  readGuestDealStatus,
+  readPricingPreview,
+  type ClientPricingPreview,
+} from "@/lib/client-ui-api";
+import { useAuthV1 } from "@/lib/auth/auth-v1-client";
 import type { UsdtNetwork } from "@/lib/types";
 
 const payoutOptions = [
@@ -29,6 +42,35 @@ const payoutOptions = [
 ] as const;
 
 type PayoutOptionId = (typeof payoutOptions)[number]["id"];
+
+function PricingCountdownRing({ progress, className = "h-4 w-4" }: { progress: number; className?: string }) {
+  const radius = 7;
+  const circumference = 2 * Math.PI * radius;
+  const normalizedProgress = Math.min(1, Math.max(0, progress));
+
+  return (
+    <svg
+      className={`${className} shrink-0 -rotate-90`}
+      viewBox="0 0 18 18"
+      aria-hidden="true"
+      data-testid="pricing-countdown-ring"
+    >
+      <circle cx="9" cy="9" r={radius} fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+      <circle
+        cx="9"
+        cy="9"
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - normalizedProgress)}
+        className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none"
+      />
+    </svg>
+  );
+}
 
 function BankLogo({ id, className = "" }: { id: PayoutOptionId; className?: string }) {
   if (id === "sbp") {
@@ -149,19 +191,221 @@ const trustItems = [
 
 export default function HomePage() {
   const router = useRouter();
-  const { createDeal: createMockDeal, login } = useMockStore();
+  const { authState, createDeal: createMockDeal, login } = useMockStore();
+  const { user: authV1User, loading: authLoading } = useAuthV1();
   const [amount, setAmount] = useState("25000");
   const [network, setNetwork] = useState<UsdtNetwork>("TRC20");
   const [methodId, setMethodId] = useState("sbp");
   const [recipient, setRecipient] = useState("");
+  const [telegramHandle, setTelegramHandle] = useState("");
+  const [guestEnabled, setGuestEnabled] = useState<boolean | null>(null);
+  const [legacyClientAccess, setLegacyClientAccess] = useState(false);
+  const [clientAccessLoading, setClientAccessLoading] = useState(process.env.NEXT_PUBLIC_APP_MODE !== "mock");
   const [otherBanksExpanded, setOtherBanksExpanded] = useState(false);
   const [createPending, setCreatePending] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [pricingPreview, setPricingPreview] = useState<ClientPricingPreview | null>(null);
+  const [pricingLoading, setPricingLoading] = useState(false);
+  const [pricingError, setPricingError] = useState("");
+  const [pricingRefreshTick, setPricingRefreshTick] = useState(0);
+  const [pricingSecondsRemaining, setPricingSecondsRemaining] = useState(0);
   const requestIdRef = useRef<string | null>(null);
+  const pricingAmountRef = useRef<string | null>(null);
+  const nextPricingRefreshAttemptRef = useRef(0);
   const rubAmount = Number(amount) || 0;
-  const canStartExchange = rubAmount > 0 && recipient.trim().length > 0 && !createPending;
   const mobilePayoutOptions = otherBanksExpanded ? payoutOptions : payoutOptions.slice(0, 3);
   const isExplicitMockMode = process.env.NEXT_PUBLIC_APP_MODE === "mock";
+  const hasRegisteredClient =
+    (authV1User?.role === "client" && authV1User.status === "active") ||
+    (isExplicitMockMode && authState.user?.role === "client") ||
+    legacyClientAccess;
+  const guestTelegramValid = /^@?[A-Za-z][A-Za-z0-9_]{4,31}$/u.test(telegramHandle.trim());
+  const guestReady = hasRegisteredClient || (guestEnabled === true && guestTelegramValid);
+  const canStartExchange =
+    rubAmount >= 5000 &&
+    recipient.trim().length > 0 &&
+    guestReady &&
+    pricingPreview !== null &&
+    !createPending &&
+    !authLoading &&
+    !clientAccessLoading;
+  const startButtonLabel = hasRegisteredClient ? "Начать обмен" : "Начать без регистрации";
+  let disabledButtonLabel = "Войдите, чтобы продолжить";
+  if (createPending) disabledButtonLabel = "Создаём заявку…";
+  else if (authLoading || clientAccessLoading || guestEnabled === null) disabledButtonLabel = "Проверяем доступ…";
+  else if (rubAmount < 5000) disabledButtonLabel = "Минимум 5 000 ₽";
+  else if (pricingLoading) disabledButtonLabel = "Обновляем курс…";
+  else if (pricingPreview === null) disabledButtonLabel = "Курс временно недоступен";
+  else if (!recipient.trim()) disabledButtonLabel = "Укажите реквизиты";
+  else if (!hasRegisteredClient && guestEnabled === true && !guestTelegramValid) {
+    disabledButtonLabel = "Укажите Telegram";
+  }
+
+  const displayedRate = pricingPreview ? Number(pricingPreview.rate) : null;
+  const displayedUsdt = pricingPreview ? Number(pricingPreview.usdtAmount) : null;
+  const rateText =
+    displayedRate === null
+      ? pricingLoading
+        ? "Обновляем курс…"
+        : "Курс недоступен"
+      : `1 USDT = ${displayedRate.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₽`;
+  const sendAmountText =
+    displayedUsdt === null
+      ? pricingLoading
+        ? "Считаем…"
+        : "—"
+      : `≈ ${displayedUsdt.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`;
+  const pricingCountdown = `${String(Math.floor(pricingSecondsRemaining / 60)).padStart(2, "0")}:${String(
+    pricingSecondsRemaining % 60,
+  ).padStart(2, "0")}`;
+  const pricingQuoteDurationSeconds = pricingPreview
+    ? Math.max(
+        1,
+        Math.ceil((Date.parse(pricingPreview.quoteExpiresAt) - Date.parse(pricingPreview.quoteCreatedAt)) / 1000),
+      )
+    : 300;
+  const pricingCountdownProgress = pricingPreview
+    ? Math.min(1, Math.max(0, 1 - pricingSecondsRemaining / pricingQuoteDurationSeconds))
+    : 0;
+  const pricingStatus =
+    isExplicitMockMode && pricingPreview
+      ? `Демо · обновление через ${pricingCountdown}`
+      : pricingError && pricingPreview
+        ? "Обновление задерживается"
+        : pricingLoading && pricingPreview
+          ? "Обновляем…"
+          : pricingPreview
+            ? `Обновление через ${pricingCountdown}`
+            : "Получаем курс";
+  const pricingStatusShort =
+    isExplicitMockMode && pricingPreview
+      ? `Демо · ${pricingCountdown}`
+      : pricingError && pricingPreview
+        ? "Задержка обновления"
+        : pricingLoading && pricingPreview
+          ? "Обновляем…"
+          : pricingPreview
+            ? `Через ${pricingCountdown}`
+            : "Получаем курс";
+
+  useEffect(() => {
+    if (!Number.isFinite(rubAmount) || rubAmount < 5000) {
+      setPricingPreview(null);
+      setPricingLoading(false);
+      setPricingError("");
+      return;
+    }
+
+    if (isExplicitMockMode) {
+      setPricingPreview({
+        rate: rivantRate.toFixed(8),
+        usdtAmount: (rubAmount / rivantRate).toFixed(8),
+        quoteCreatedAt: new Date().toISOString(),
+        quoteExpiresAt: new Date(Date.now() + 300_000).toISOString(),
+      });
+      setPricingLoading(false);
+      setPricingError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    const normalizedAmount = rubAmount.toFixed(2);
+    const amountChanged = pricingAmountRef.current !== normalizedAmount;
+    if (amountChanged) setPricingPreview(null);
+    setPricingLoading(true);
+    setPricingError("");
+    const timer = window.setTimeout(() => {
+      void readPricingPreview(normalizedAmount, controller.signal)
+        .then((quote) => {
+          if (!controller.signal.aborted) {
+            pricingAmountRef.current = normalizedAmount;
+            setPricingPreview(quote);
+          }
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          if (amountChanged) setPricingPreview(null);
+          setPricingError("Не удалось обновить курс. Попробуйте ещё раз.");
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setPricingLoading(false);
+        });
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isExplicitMockMode, pricingRefreshTick, rubAmount]);
+
+  useEffect(() => {
+    const expiresAt = pricingPreview?.quoteExpiresAt;
+    if (!expiresAt) {
+      setPricingSecondsRemaining(0);
+      return;
+    }
+
+    const updateCountdown = () => {
+      const remaining = Math.max(0, Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000));
+      setPricingSecondsRemaining(remaining);
+      if (remaining === 0 && !pricingLoading && Date.now() >= nextPricingRefreshAttemptRef.current) {
+        nextPricingRefreshAttemptRef.current = Date.now() + 15_000;
+        setPricingRefreshTick((current) => current + 1);
+      }
+    };
+
+    updateCountdown();
+    const countdownTimer = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(countdownTimer);
+  }, [pricingLoading, pricingPreview?.quoteExpiresAt]);
+
+  useEffect(() => {
+    if (isExplicitMockMode || (authV1User?.role === "client" && authV1User.status === "active")) {
+      setLegacyClientAccess(false);
+      setClientAccessLoading(false);
+      return;
+    }
+    let cancelled = false;
+    void readClientAccessStatus().then((authenticated) => {
+      if (!cancelled) {
+        setLegacyClientAccess(authenticated);
+        setClientAccessLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authV1User?.role, authV1User?.status, isExplicitMockMode]);
+
+  useEffect(() => {
+    if (authLoading || clientAccessLoading) return;
+    if (isExplicitMockMode || hasRegisteredClient) {
+      setGuestEnabled(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    void readGuestDealStatus().then(async (enabled) => {
+      if (controller.signal.aborted) return;
+      if (!enabled) {
+        setGuestEnabled(false);
+        return;
+      }
+      try {
+        await ensureGuestDealSession(controller.signal);
+        if (controller.signal.aborted) return;
+        setGuestEnabled(true);
+        const active = await readActiveGuestDeal(controller.signal);
+        if (active?.path && !controller.signal.aborted) router.replace(active.path);
+      } catch (error) {
+        if (!controller.signal.aborted) setGuestEnabled(false);
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          console.error("Guest deal recovery probe failed.");
+        }
+      }
+    });
+    return () => controller.abort();
+  }, [authLoading, clientAccessLoading, hasRegisteredClient, isExplicitMockMode, router]);
 
   const invalidateCreateAttempt = () => {
     requestIdRef.current = null;
@@ -188,16 +432,33 @@ export default function HomePage() {
     setRecipient(value);
   };
 
+  const handleTelegramChange = (value: string) => {
+    invalidateCreateAttempt();
+    setTelegramHandle(value);
+  };
+
   const handleCreateDeal = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (createPending) return;
 
-    if (!Number.isFinite(rubAmount) || rubAmount <= 0) {
-      setCreateError("Введите сумму RUB больше нуля.");
+    if (!Number.isFinite(rubAmount) || rubAmount < 5000) {
+      setCreateError("Минимальная сумма обмена — 5 000 ₽.");
+      return;
+    }
+    if (!pricingPreview) {
+      setCreateError("Дождитесь актуального курса перед созданием заявки.");
       return;
     }
     if (!recipient.trim()) {
       setCreateError(methodId === "sbp" ? "Введите номер телефона для СБП." : "Введите реквизиты для выплаты.");
+      return;
+    }
+    if (!hasRegisteredClient && guestEnabled === true && !guestTelegramValid) {
+      setCreateError("Укажите Telegram в формате @username, чтобы поддержка могла связаться по активной сделке.");
+      return;
+    }
+    if (!hasRegisteredClient && guestEnabled !== true && !isExplicitMockMode) {
+      router.push("/login");
       return;
     }
 
@@ -221,7 +482,7 @@ export default function HomePage() {
 
       const requestId = requestIdRef.current ?? crypto.randomUUID();
       requestIdRef.current = requestId;
-      const deal = await createClientDeal({
+      const commonInput = {
         rubAmount: rubAmount.toFixed(2),
         network,
         requestId,
@@ -230,9 +491,16 @@ export default function HomePage() {
           bankName: selected.name,
           ...(methodId === "sbp" ? { recipientPhone: recipient.trim() } : { recipientAccount: recipient.trim() }),
         },
-      });
+      } as const;
+      const deal = hasRegisteredClient
+        ? await createClientDeal(commonInput)
+        : await createGuestDeal({ ...commonInput, telegramHandle: telegramHandle.trim() });
       router.push(`/deal/${deal.id}`);
     } catch (error) {
+      if (error instanceof ClientApiError && error.status === 401 && hasRegisteredClient && !isExplicitMockMode) {
+        router.push("/login");
+        return;
+      }
       setCreateError(clientErrorMessage(error, "Не удалось создать заявку. Попробуйте ещё раз."));
       if (error instanceof ClientApiError && error.status >= 400 && error.status < 500 && error.status !== 409) {
         requestIdRef.current = null;
@@ -308,6 +576,35 @@ export default function HomePage() {
                     ))}
                   </div>
                 </div>
+                <div className="mt-2 rounded-xl border border-[#CFE4F8] bg-[#EFF7FF] px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[10px] font-black uppercase tracking-[0.08em] text-[#4F7EAB]">
+                      Курс Rivant сейчас
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[9px] font-bold ${
+                        pricingError && pricingPreview
+                          ? "text-amber-700"
+                          : isExplicitMockMode
+                            ? "text-[#4F7EAB]"
+                            : "text-[#168768]"
+                      }`}
+                    >
+                      <PricingCountdownRing progress={pricingCountdownProgress} className="h-3.5 w-3.5" />
+                      {pricingStatusShort}
+                    </span>
+                  </div>
+                  <strong className="mt-1 block text-lg font-black tracking-[-0.03em] text-[#0A5EAB]">
+                    {rateText}
+                  </strong>
+                  <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#CFE4F8] pt-2">
+                    <span className="text-[10px] font-bold text-[#6F91B1]">К отправке по расчёту</span>
+                    <strong className="text-[13px] font-black text-[#102A43]">{sendAmountText}</strong>
+                  </div>
+                  <p className={`mt-0.5 text-[9px] font-semibold ${pricingError ? "text-red-600" : "text-[#6F91B1]"}`}>
+                    {pricingError || "Курс и сумму зафиксируем при создании заявки."}
+                  </p>
+                </div>
               </section>
 
               <fieldset className="min-w-0">
@@ -372,29 +669,65 @@ export default function HomePage() {
                 />
               </label>
 
-              {canStartExchange ? (
-                <button
-                  type="submit"
-                  className="inline-flex min-h-[52px] w-full items-center justify-center rounded-[16px] bg-[#1976D2] px-5 text-base font-black text-white shadow-[0_14px_30px_rgba(25,118,210,0.24)] transition active:scale-[0.98]"
-                >
-                  {createPending ? "Создаём заявку…" : "Начать обмен"}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="inline-flex min-h-[52px] w-full cursor-not-allowed items-center justify-center rounded-[16px] bg-slate-200 px-5 font-black text-slate-400"
-                >
-                  {createPending ? "Создаём заявку…" : rubAmount <= 0 ? "Введите сумму" : "Укажите реквизиты"}
-                </button>
-              )}
-              {createError ? (
-                <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700" role="alert">
-                  {createError}
+              {!hasRegisteredClient && guestEnabled === true ? (
+                <label className="grid gap-1.5 text-[11px] font-black text-slate-500" htmlFor="mobile-guest-telegram">
+                  Telegram для связи по сделке
+                  <input
+                    id="mobile-guest-telegram"
+                    value={telegramHandle}
+                    onChange={(event) => handleTelegramChange(event.target.value)}
+                    type="text"
+                    autoComplete="off"
+                    maxLength={33}
+                    placeholder="@username"
+                    aria-describedby="mobile-guest-telegram-help"
+                    className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900 outline-none transition focus:border-[#5AA7EC] focus:ring-4 focus:ring-[#5AA7EC]/10"
+                  />
+                  <span id="mobile-guest-telegram-help" className="font-medium leading-4 text-slate-400">
+                    Нужен поддержке, если потребуется связаться во время активной сделки.
+                  </span>
+                </label>
+              ) : null}
+
+              {!hasRegisteredClient && guestEnabled === false && !isExplicitMockMode ? (
+                <p className="rounded-xl bg-[#EEF6FF] px-3 py-2 text-[11px] font-bold text-[#1768B5]">
+                  Для запуска сделки сейчас нужно{" "}
+                  <Link href="/login" className="underline">
+                    войти или зарегистрироваться
+                  </Link>
+                  .
                 </p>
               ) : null}
-              <div className="flex items-center justify-center gap-1.5 text-[12px] font-black text-[#18936E]">
-                <ShieldCheck size={15} /> Под защитой Rivant
+
+              <div
+                className={`mobile-create-actions grid gap-2 ${
+                  canStartExchange || createPending || createError ? "is-docked" : ""
+                }`}
+              >
+                {canStartExchange ? (
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[52px] w-full items-center justify-center rounded-[16px] bg-[#1976D2] px-5 text-base font-black text-white shadow-[0_14px_30px_rgba(25,118,210,0.24)] transition active:scale-[0.98]"
+                  >
+                    {createPending ? "Создаём заявку…" : startButtonLabel}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex min-h-[52px] w-full cursor-not-allowed items-center justify-center rounded-[16px] bg-slate-200 px-5 font-black text-slate-400"
+                  >
+                    {disabledButtonLabel}
+                  </button>
+                )}
+                {createError ? (
+                  <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700" role="alert">
+                    {createError}
+                  </p>
+                ) : null}
+                <div className="flex items-center justify-center gap-1.5 text-[12px] font-black text-[#18936E]">
+                  <ShieldCheck size={15} /> Под защитой Rivant
+                </div>
               </div>
             </form>
 
@@ -449,12 +782,18 @@ export default function HomePage() {
                 <p className="mt-1 text-[11px] leading-4 text-slate-500">
                   Убедитесь, что кошелёк не связан с рисковыми операциями.
                 </p>
-                <a
-                  href="/aml"
-                  className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-white px-4 text-xs font-black text-[#1976D2] shadow-sm"
-                >
-                  Проверить AML
-                </a>
+                {hasRegisteredClient ? (
+                  <Link
+                    href="/aml"
+                    className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-white px-4 text-xs font-black text-[#1976D2] shadow-sm"
+                  >
+                    Проверить AML
+                  </Link>
+                ) : (
+                  <span className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-white px-4 text-xs font-black text-slate-400 shadow-sm">
+                    AML после регистрации
+                  </span>
+                )}
               </div>
               <span className="grid h-16 w-16 shrink-0 place-items-center rounded-[20px] bg-gradient-to-br from-[#67AEF4] to-[#164AB7] text-white shadow-[0_12px_28px_rgba(42,94,187,0.24)]">
                 <Shield size={30} />
@@ -547,7 +886,7 @@ export default function HomePage() {
                 </div>
                 <div className="client-rate-timer flex shrink-0 items-center gap-1.5 rounded-full bg-[#EEF6FF] px-2.5 py-1.5 text-xs font-black text-[#1768B5]">
                   <ShieldCheck size={14} />
-                  Server-side
+                  Курс онлайн
                 </div>
               </div>
 
@@ -575,14 +914,31 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-[1fr_auto] items-center gap-4 border-b border-slate-100 px-1 py-4">
-                <div>
-                  <div className="text-[11px] font-bold text-slate-400">Курс Rivant</div>
-                  <div className="mt-1 text-base font-black tracking-[-0.02em] text-[#0A1526]">Фиксируется backend</div>
+              <div className="mt-4 rounded-[18px] border border-[#CFE4F8] bg-[#EFF7FF] px-4 py-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-[11px] font-black uppercase tracking-[0.09em] text-[#4F7EAB]">
+                    Курс Rivant сейчас
+                  </div>
+                  <div
+                    className={`inline-flex items-center gap-1.5 text-[10px] font-bold ${
+                      pricingError && pricingPreview
+                        ? "text-amber-700"
+                        : isExplicitMockMode
+                          ? "text-[#4F7EAB]"
+                          : "text-[#168768]"
+                    }`}
+                  >
+                    <PricingCountdownRing progress={pricingCountdownProgress} />
+                    {pricingStatus}
+                  </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-[11px] font-bold text-slate-400">Вы отправляете</div>
-                  <div className="mt-1 text-base font-black tracking-[-0.025em] text-[#0A1526]">Рассчитаем USDT</div>
+                <div className="mt-1 text-[26px] font-black tracking-[-0.04em] text-[#0A5EAB]">{rateText}</div>
+                <div className="mt-2 flex items-center justify-between gap-4 border-t border-[#CFE4F8] pt-2.5">
+                  <span className="text-[11px] font-bold text-[#6F91B1]">К отправке по текущему расчёту</span>
+                  <strong className="text-base font-black text-[#102A43]">{sendAmountText}</strong>
+                </div>
+                <div className={`mt-0.5 text-[10px] font-semibold ${pricingError ? "text-red-600" : "text-[#6F91B1]"}`}>
+                  {pricingError || "Курс и сумму зафиксируем при создании заявки."}
                 </div>
               </div>
 
@@ -659,6 +1015,36 @@ export default function HomePage() {
                 />
               </label>
 
+              {!hasRegisteredClient && guestEnabled === true ? (
+                <label className="mt-4 grid gap-2 text-xs font-bold text-slate-500" htmlFor="desktop-guest-telegram">
+                  Telegram для связи по сделке
+                  <input
+                    id="desktop-guest-telegram"
+                    value={telegramHandle}
+                    onChange={(event) => handleTelegramChange(event.target.value)}
+                    type="text"
+                    autoComplete="off"
+                    maxLength={33}
+                    placeholder="@username"
+                    aria-describedby="desktop-guest-telegram-help"
+                    className="min-h-12 rounded-[14px] border border-slate-200 bg-white px-4 text-sm font-bold text-slate-900 outline-none transition focus:border-[#80BCEB] focus:ring-4 focus:ring-[#80BCEB]/10"
+                  />
+                  <span id="desktop-guest-telegram-help" className="font-medium leading-5 text-slate-400">
+                    Сохраним его зашифрованно и используем только для связи по активной сделке.
+                  </span>
+                </label>
+              ) : null}
+
+              {!hasRegisteredClient && guestEnabled === false && !isExplicitMockMode ? (
+                <p className="mt-4 rounded-xl bg-[#EEF6FF] px-4 py-3 text-sm font-bold text-[#1768B5]">
+                  Для запуска сделки сейчас нужно{" "}
+                  <Link href="/login" className="underline">
+                    войти или зарегистрироваться
+                  </Link>
+                  .
+                </p>
+              ) : null}
+
               <div className="mt-4 flex items-center justify-between gap-3 text-xs font-bold text-slate-400">
                 <span>Исполнитель назначается автоматически</span>
                 <span className="inline-flex items-center gap-1 text-[#438069]">
@@ -671,7 +1057,7 @@ export default function HomePage() {
                   type="submit"
                   className="mt-4 inline-flex min-h-[54px] w-full items-center justify-center rounded-[16px] bg-[#1976D2] px-5 text-base font-black text-white shadow-[0_14px_30px_rgba(25,118,210,0.24)] transition duration-200 hover:-translate-y-0.5 hover:bg-[#1269BE] hover:shadow-[0_18px_36px_rgba(25,118,210,0.28)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1976D2]"
                 >
-                  {createPending ? "Создаём заявку…" : "Начать обмен"}
+                  {createPending ? "Создаём заявку…" : startButtonLabel}
                 </button>
               ) : (
                 <button
@@ -679,7 +1065,7 @@ export default function HomePage() {
                   disabled
                   className="mt-4 inline-flex min-h-[54px] w-full cursor-not-allowed items-center justify-center rounded-[16px] bg-slate-200 px-5 text-base font-black text-slate-400"
                 >
-                  {createPending ? "Создаём заявку…" : rubAmount <= 0 ? "Введите сумму" : "Укажите реквизиты"}
+                  {disabledButtonLabel}
                 </button>
               )}
               {createError ? (
@@ -726,12 +1112,18 @@ export default function HomePage() {
                 <p className="mt-2 text-sm leading-6 text-slate-500">
                   Убедитесь, что кошелёк не связан с рисковыми операциями.
                 </p>
-                <a
-                  href="/aml"
-                  className="mt-5 inline-flex min-h-11 items-center rounded-[14px] bg-white px-5 text-sm font-black text-[#1976D2] shadow-[0_8px_20px_rgba(31,65,138,0.10)] transition hover:-translate-y-0.5"
-                >
-                  Проверить AML
-                </a>
+                {hasRegisteredClient ? (
+                  <Link
+                    href="/aml"
+                    className="mt-5 inline-flex min-h-11 items-center rounded-[14px] bg-white px-5 text-sm font-black text-[#1976D2] shadow-[0_8px_20px_rgba(31,65,138,0.10)] transition hover:-translate-y-0.5"
+                  >
+                    Проверить AML
+                  </Link>
+                ) : (
+                  <span className="mt-5 inline-flex min-h-11 items-center rounded-[14px] bg-white px-5 text-sm font-black text-slate-400 shadow-[0_8px_20px_rgba(31,65,138,0.10)]">
+                    AML после регистрации
+                  </span>
+                )}
               </div>
               <span className="absolute -bottom-8 -right-6 grid h-36 w-36 place-items-center rounded-[42px] bg-gradient-to-br from-[#67AEF4] to-[#164AB7] text-white opacity-90 shadow-[0_22px_44px_rgba(42,94,187,0.24)]">
                 <Shield size={54} />

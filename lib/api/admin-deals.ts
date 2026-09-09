@@ -382,6 +382,7 @@ function baseDeal(row: DealRow) {
     merchantAcceptedAt: row.merchant_accepted_at,
     clientConfirmedRubAt: row.client_confirmed_rub_at,
     releaseReadyAt: row.usdt_release_ready_at,
+    accessMode: row.metadata?.access_mode === "guest" ? ("guest" as const) : ("registered" as const),
     ...calculateAdminSla(row.status, row.payout_due_at),
   };
 }
@@ -482,9 +483,7 @@ export async function listAdminDeals(supabase: SupabaseClient, filters: AdminDea
     const merchant = row.merchant_id ? profiles.get(row.merchant_id) : undefined;
     return {
       ...baseDeal(row),
-      paymentMethod: payment
-        ? { methodType: payment.method_type, bankName: payment.bank_name }
-        : null,
+      paymentMethod: payment ? { methodType: payment.method_type, bankName: payment.bank_name } : null,
       merchant: row.merchant_id
         ? { id: row.merchant_id, displayAlias: merchant?.display_name ?? null, status: merchant?.status ?? null }
         : null,

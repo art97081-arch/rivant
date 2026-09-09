@@ -31,14 +31,14 @@ export function BetaAccessForm() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code }),
       });
-      const result = (await response.json()) as { error?: string };
+      const result = (await response.json()) as { error?: string; next?: string };
 
       if (!response.ok) {
         setError(result.error ?? "Не удалось проверить код доступа.");
         return;
       }
 
-      router.replace("/");
+      router.replace(result.next ?? "/");
       router.refresh();
     } catch {
       setError("Не удалось связаться с сервером. Попробуйте ещё раз.");

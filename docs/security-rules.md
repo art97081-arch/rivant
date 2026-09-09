@@ -27,6 +27,29 @@ These rules are mandatory for Rivant.
 - Internal snapshot and pricing audit fields must not be exposed through client-facing APIs.
 - Frontend role checks are not a security boundary.
 
+## Auth v1 invariants
+
+- Registered Client access requires Telegram OIDC, Email OTP, or Phone OTP followed by mandatory Supabase TOTP/AAL2.
+- Merchant, Support, and Admin registration is invite-only; the locked invite row is the only role source.
+- Registration input must never select or override a closed role.
+- Access-management mutations require an active Auth v1 Admin AAL2 session; legacy beta Admin sessions are insufficient.
+- Admin self-activation is forbidden. The final active Admin cannot be suspended or deleted.
+- Auth v1 roles are immutable. Existing Client, Merchant, Support, or Admin identities cannot consume another role's invite.
+- Suspending an account revokes its active Rivant sessions immediately.
+- Passwords, TOTP secrets, Supabase tokens, and Rivant session secrets must never appear in Admin access responses or audit metadata.
+
+## Guest deal invariants
+
+- A guest may create and operate only the single active deal bound to an opaque, random, HttpOnly recovery cookie.
+- A deal UUID is not a bearer credential. The matching guest session cookie and backend ownership check are always required.
+- Guest profiles have no `client_auth_states` row and cannot access AML, account, deal history, or registered Client APIs.
+- Guest Telegram contact is encrypted with AES-256-GCM before database storage. It is never returned through Client or Merchant APIs.
+- Only an active Auth v1 Admin or Support AAL2 session may reveal a guest contact; every reveal is audit logged without the plaintext contact.
+- Guest and registered deals use the same server-side Pricing Engine calculation. Access mode must not alter rate, spread, commission, Rivant hold, or merchant payout.
+- Anonymous Supabase access and guest deals are separate fail-closed flags. Browser code never receives or persists the anonymous Supabase session.
+- A public pricing preview accepts only RUB amount, fetches Rapira server-side, and reads active Pricing Engine configuration through the service role. Browser input cannot provide rate, tier, percentages, spread, commission, hold, or merchant payout. Preview values are indicative and never mutate or reserve a deal quote.
+- Pricing refresh may retain a visibly marked last verified quote during a provider outage, but must never fabricate a movement, apply a synthetic `0.1` fallback, or present an unverified rate as live.
+
 ## Deal-flow v2 invariants
 
 - Client reporting USDT sent is not proof that Rivant received it. Only admin/system verification may move `client_reported_usdt_sent` to `usdt_received`.

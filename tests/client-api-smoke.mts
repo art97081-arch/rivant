@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -8,6 +9,7 @@ import {
   buildOpenSupportCaseRpcArgs,
   clientDealRpcNames,
   parseCreateDealPayload,
+  parsePricingPreviewPayload,
   parseRapiraRatesPayload,
   parseSupportCasePayload,
   resolveCreateRequestId,
@@ -20,6 +22,7 @@ import {
   betaRoleSubjects,
   createBetaSessionToken,
 } from "../lib/auth/beta-session-core.ts";
+import { calculatePricingPreview } from "../lib/api/pricing-preview-core.ts";
 
 const clientId = betaRoleSubjects.client;
 const dealId = "10000000-0000-0000-0000-000000000001";
@@ -97,6 +100,27 @@ test("Rapira parser selects only the USDT/RUB close rate", () => {
   });
 
   assert.deepEqual(result, { ok: true, value: "81.60000000" });
+});
+
+test("pricing preview accepts only RUB and matches Pricing Engine positive-decimal rounding", () => {
+  assert.deepEqual(parsePricingPreviewPayload({ rubAmount: 25_000 }), {
+    ok: true,
+    value: { rubAmount: "25000.00" },
+  });
+  assert.equal(parsePricingPreviewPayload({ rubAmount: 25_000, rate: 100 }).ok, false);
+  assert.equal(parsePricingPreviewPayload({ rubAmount: 4_999 }).ok, false);
+
+  assert.deepEqual(
+    calculatePricingPreview({
+      rubAmount: "25000.00",
+      rapiraRate: "81.60000000",
+      economyPercent: "14.0000",
+      rivantPercent: "3.5000",
+      merchantPercent: "4.2500",
+      merchantMinPercent: "3.8000",
+    }),
+    { rate: "86.70000000", usdtAmount: "288.35063437" },
+  );
 });
 
 test("RPC builders use the idempotent create wrapper and server-resolved actor", () => {
@@ -227,4 +251,37 @@ test("foreign deal ownership is rejected with 403", () => {
     status: 403,
     error: "Client does not own this deal.",
   });
+});
+
+test("Client Orders read model derives ownership only from the server actor", () => {
+  const route = readFileSync(new URL("../app/api/client/deals/route.ts", import.meta.url), "utf8");
+  const readModel = readFileSync(new URL("../lib/api/client-read-model.ts", import.meta.url), "utf8");
+  assert.match(route, /requireClientActor\(request\)/);
+  assert.match(route, /actor\.value\.subjectId/);
+  assert.match(readModel, /\.eq\("client_id", actorClientId\)/);
+  assert.match(readModel, /\.eq\("client_id", actorClientId\)[\s\S]*\.in\("deal_id", dealIds\)/);
+  assert.doesNotMatch(route, /searchParams\.get\(["']clientId/);
+});
+
+test("Client Account and AML responses contain no demo or internal identity fields", () => {
+  const accountRoute = readFileSync(new URL("../app/api/client/account/route.ts", import.meta.url), "utf8");
+  const readModel = readFileSync(new URL("../lib/api/client-read-model.ts", import.meta.url), "utf8");
+  const amlPage = readFileSync(new URL("../app/aml/page.tsx", import.meta.url), "utf8");
+  assert.match(accountRoute, /authPath !== "auth_v1"/);
+  assert.match(readModel, /displayName/);
+  assert.match(readModel, /authMethods/);
+  assert.match(readModel, /mfaEnabled/);
+  assert.doesNotMatch(readModel, /provider_subject/);
+  assert.doesNotMatch(amlPage, /amlPreviewResult|riskScore|mock-data/);
+  assert.match(amlPage, /Проверки AML появятся здесь после их выполнения/);
+});
+
+test("beta and production Client pages have no silent mock fallback", () => {
+  for (const path of ["../app/orders/page.tsx", "../app/account/page.tsx", "../app/aml/page.tsx"]) {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.match(source, /NEXT_PUBLIC_APP_MODE === "mock"/);
+    assert.doesNotMatch(source, /\["mock", "beta"\]/);
+  }
+  const shell = readFileSync(new URL("../components/layout/app-shell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /zone !== "client" \|\| IS_EXPLICIT_MOCK_MODE \|\| authV1User/);
 });

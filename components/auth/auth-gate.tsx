@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 import { useMockStore } from "@/lib/mock-store";
 import type { MockRole } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -13,8 +15,12 @@ export function AuthGate({
   previewRole?: Extract<MockRole, "client" | "merchant">;
   actionLabel?: string;
 }) {
+  const router = useRouter();
   const { login } = useMockStore();
-  const label = actionLabel ?? (previewRole === "merchant" ? "Включить режим исполнителя" : "Включить режим клиента");
+  const legacyUiMode = process.env.NEXT_PUBLIC_APP_MODE === "mock";
+  const label =
+    actionLabel ??
+    (legacyUiMode ? (previewRole === "merchant" ? "Включить режим исполнителя" : "Включить режим клиента") : "Войти");
 
   return (
     <div className="mx-auto flex min-h-[58vh] max-w-xl items-center justify-center">
@@ -23,7 +29,13 @@ export function AuthGate({
         <h2 className="mt-3 text-3xl font-black text-slate-950">Режим просмотра</h2>
         <p className="mt-3 text-sm leading-6 text-slate-600">{message}</p>
         <div className="mt-6 grid gap-2">
-          <Button onClick={() => login(previewRole)}>{label}</Button>
+          <Button
+            onClick={() =>
+              legacyUiMode ? login(previewRole) : router.push(previewRole === "merchant" ? "/merchant/login" : "/login")
+            }
+          >
+            {label}
+          </Button>
         </div>
       </div>
     </div>

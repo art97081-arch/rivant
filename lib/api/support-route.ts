@@ -11,16 +11,18 @@ import { requireRole, type BetaActor } from "@/lib/auth/require-role";
 
 export { adminApiJson as supportApiJson };
 
-export function requireSupportActor(request: Request): ApiResult<BetaActor> {
-  const actor = requireRole(request, ["support", "admin"]);
+export async function requireSupportActor(request: Request): Promise<ApiResult<BetaActor>> {
+  const actor = await requireRole(request, ["support", "admin"]);
   if (actor.ok) return actor;
   if (actor.status === 401) return adminApiError(401, "unauthenticated", actor.error);
   if (actor.status === 403) return adminApiError(403, "forbidden", actor.error);
   return adminApiError(500, "internal_error", "Support authorization is unavailable.");
 }
 
-export function requireSupportMutation(request: Request): ApiResult<{ actor: BetaActor; requestId: string }> {
-  const actor = requireSupportActor(request);
+export async function requireSupportMutation(
+  request: Request,
+): Promise<ApiResult<{ actor: BetaActor; requestId: string }>> {
+  const actor = await requireSupportActor(request);
   if (!actor.ok) return actor;
   const origin = authorizeMutationOrigin(request.url, request.headers.get("origin"));
   if (!origin.ok) return origin;

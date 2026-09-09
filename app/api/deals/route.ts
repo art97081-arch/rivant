@@ -5,7 +5,7 @@ import { createDealInDatabase, createDealsSupabaseClient, parseCreateDealPayload
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const actor = requireClientActor(request);
+  const actor = await requireClientActor(request);
   if (!actor.ok) return clientApiJson({ error: actor.error }, { status: actor.status });
 
   const sameOrigin = requireSameOrigin(request);

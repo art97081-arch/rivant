@@ -5,7 +5,7 @@ import { adminApiJson, requireAdminActor } from "@/lib/api/admin-route";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const actor = requireAdminActor(request);
+  const actor = await requireAdminActor(request);
   if (!actor.ok) return adminApiJson({ error: actor.error }, { status: actor.status });
   const filters = parseAdminDealFilters(request.url);
   if (!filters.ok) return adminApiJson({ error: filters.error }, { status: filters.status });

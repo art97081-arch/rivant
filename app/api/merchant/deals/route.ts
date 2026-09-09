@@ -4,7 +4,7 @@ import { merchantApiJson, requireMerchantActor } from "@/lib/api/merchant-route"
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const actor = requireMerchantActor(request);
+  const actor = await requireMerchantActor(request);
   if (!actor.ok) return merchantApiJson({ error: actor.error }, { status: actor.status });
 
   try {

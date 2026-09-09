@@ -33,6 +33,10 @@ export type CreateDealInput = {
   paymentDetails: JsonRecord;
 };
 
+export type PricingPreviewInput = {
+  rubAmount: string;
+};
+
 export type OpenSupportCaseInput = {
   reason: SupportReason;
   comment?: string;
@@ -74,7 +78,7 @@ function optionalBoundedString(value: unknown, field: string, maxLength: number)
   return { ok: true, value: trimmed || undefined };
 }
 
-function parseRubAmount(value: unknown): ApiResult<string> {
+export function parseRubAmount(value: unknown): ApiResult<string> {
   let amount: number;
 
   if (typeof value === "number") {
@@ -95,6 +99,15 @@ function parseRubAmount(value: unknown): ApiResult<string> {
   }
 
   return { ok: true, value: amount.toFixed(2) };
+}
+
+export function parsePricingPreviewPayload(payload: unknown): ApiResult<PricingPreviewInput> {
+  if (!isRecord(payload)) return { ok: false, status: 400, error: "Request body must be a JSON object." };
+  const keys = hasOnlyKeys(payload, ["rubAmount"], "Request body");
+  if (!keys.ok) return keys;
+  const rubAmount = parseRubAmount(payload.rubAmount);
+  if (!rubAmount.ok) return rubAmount;
+  return { ok: true, value: { rubAmount: rubAmount.value } };
 }
 
 function maskRecipient(recipientAccount?: string, recipientPhone?: string) {
@@ -287,6 +300,7 @@ export function buildCreateDealRpcArgs(
   requestId: string,
   rapiraRate: string | null,
   fetchedAt: string | null,
+  source: "client_api_v1" | "guest_api_v1" = "client_api_v1",
 ) {
   return {
     p_request_id: requestId,
@@ -297,7 +311,8 @@ export function buildCreateDealRpcArgs(
     p_payment_details: input.paymentDetails,
     p_network: input.network,
     p_tx_hash: null,
-    p_deal_metadata: { source: "client_api_v1" },
+    p_deal_metadata:
+      source === "guest_api_v1" ? { source: "guest_api_v1", access_mode: "guest" } : { source: "client_api_v1" },
   };
 }
 

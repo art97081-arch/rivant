@@ -1,4 +1,4 @@
-import { clientApiJson, requireClientActor } from "@/lib/api/client-route";
+import { clientApiJson, requireClientDealActor } from "@/lib/api/client-route";
 import { createDealsSupabaseClient, readDealFromDatabase } from "@/lib/api/deals";
 
 export const runtime = "nodejs";
@@ -11,7 +11,7 @@ type DealRouteContext = {
 
 export async function GET(request: Request, context: DealRouteContext) {
   const { id } = await context.params;
-  const actor = requireClientActor(request);
+  const actor = await requireClientDealActor(request, id);
 
   if (!actor.ok) return clientApiJson({ error: actor.error }, { status: actor.status });
 

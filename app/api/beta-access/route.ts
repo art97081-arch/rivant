@@ -16,6 +16,13 @@ import type { BetaSessionRole } from "@/lib/auth/beta-session";
 
 export const runtime = "nodejs";
 
+const nextPathByRole: Record<BetaSessionRole, string> = {
+  client: "/",
+  merchant: "/merchant",
+  admin: "/admin",
+  support: "/support-center",
+};
+
 function isSameOriginRequest(request: Request) {
   const origin = request.headers.get("origin");
   return origin !== null && origin === new URL(request.url).origin;
@@ -63,7 +70,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Неверный код доступа." }, { status: 401 });
   }
 
-  const response = NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true, next: role ? nextPathByRole[role] : "/" });
   response.cookies.set(BETA_ACCESS_COOKIE, expectedToken, {
     httpOnly: true,
     sameSite: "lax",

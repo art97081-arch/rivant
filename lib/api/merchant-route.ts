@@ -11,8 +11,8 @@ import {
 } from "@/lib/api/merchant-api-contract";
 import { requireRole, type BetaActor } from "@/lib/auth/require-role";
 
-export function requireMerchantActor(request: Request): ApiResult<BetaActor> {
-  const actor = requireRole(request, ["merchant"]);
+export async function requireMerchantActor(request: Request): Promise<ApiResult<BetaActor>> {
+  const actor = await requireRole(request, ["merchant"]);
   if (actor.ok) return actor;
   if (actor.status === 401) return merchantApiError(401, "unauthenticated", actor.error);
   if (actor.status === 403) return merchantApiError(403, "forbidden", actor.error);
@@ -23,8 +23,10 @@ export function requireMerchantSameOrigin(request: Request): ApiResult<true> {
   return authorizeMerchantMutationOrigin(request.url, request.headers.get("origin"));
 }
 
-export function requireMerchantMutation(request: Request): ApiResult<{ actor: BetaActor; requestId: string }> {
-  const actor = requireMerchantActor(request);
+export async function requireMerchantMutation(
+  request: Request,
+): Promise<ApiResult<{ actor: BetaActor; requestId: string }>> {
+  const actor = await requireMerchantActor(request);
   if (!actor.ok) return actor;
 
   const sameOrigin = requireMerchantSameOrigin(request);

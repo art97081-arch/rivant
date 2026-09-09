@@ -224,7 +224,7 @@ async function login(page: Page, code: string) {
   await page.goto("/beta-access");
   await page.getByLabel("Код доступа").fill(code);
   await page.getByRole("button", { name: "Войти в закрытую beta" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(code.includes("support") ? /\/support-center$/ : /\/admin$/);
 }
 
 async function json(route: Route, body: unknown, status = 200) {

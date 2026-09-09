@@ -1,255 +1,223 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Star, Trash2 } from "lucide-react";
-import { useMockStore } from "@/lib/mock-store";
-import { cn, formatDate, formatRub, formatUsdt, isActiveStatus } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { StatusChip } from "@/components/deals/status-chip";
+import { KeyRound, LockKeyhole, Mail, RefreshCw, Send, ShieldCheck, Smartphone, UserRound } from "lucide-react";
+
 import { AuthGate } from "@/components/auth/auth-gate";
+import { Button } from "@/components/ui/button";
+import { ClientApiError, readClientAccount, type ClientAccountReadModel } from "@/lib/client-ui-api";
+import { useMockStore } from "@/lib/mock-store";
 
-type Tab = "overview" | "deals" | "reviews" | "methods";
-type ClientMethod = { id: string; name: string; status: "Активен" | "Пауза"; primary: boolean; addedAt: string };
+const IS_EXPLICIT_MOCK_MODE = process.env.NEXT_PUBLIC_APP_MODE === "mock";
 
-const tabs: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Обзор" },
-  { id: "deals", label: "Сделки" },
-  { id: "methods", label: "Платежные методы" },
-  { id: "reviews", label: "Отзывы" },
-];
+const providerLabel = {
+  telegram: "Telegram",
+  email: "Email",
+  phone: "Телефон",
+} as const;
 
-const defaultMethods: ClientMethod[] = [
-  { id: "pm_sbp", name: "СБП", status: "Активен", primary: true, addedAt: "18.05.2026" },
-  { id: "pm_sber", name: "Сбербанк", status: "Активен", primary: false, addedAt: "18.05.2026" },
-  { id: "pm_tbank", name: "Т-Банк", status: "Активен", primary: false, addedAt: "20.05.2026" },
-  { id: "pm_alpha", name: "Альфа", status: "Пауза", primary: false, addedAt: "21.05.2026" },
-];
-
-const defaultReviews = [
-  {
-    id: "client_review_1",
-    trader: "Исполнитель R-204",
-    rating: 5,
-    text: "Быстро закрыл сделку, RUB пришли за 9 минут.",
-    date: "22.05",
-  },
-  {
-    id: "client_review_2",
-    trader: "Исполнитель R-118",
-    rating: 5,
-    text: "Курс совпал, перевод без лишних вопросов.",
-    date: "18.05",
-  },
-  {
-    id: "client_review_3",
-    trader: "Исполнитель R-330",
-    rating: 5,
-    text: "Крупную сумму выплатили одной транзакцией.",
-    date: "12.05",
-  },
-];
+const providerIcon = {
+  telegram: Send,
+  email: Mail,
+  phone: Smartphone,
+} as const;
 
 export default function AccountPage() {
-  const router = useRouter();
-  const { deals, authState } = useMockStore();
-  const [tab, setTab] = useState<Tab>("overview");
-  const [methods, setMethods] = useState<ClientMethod[]>(defaultMethods);
-  const [reviews, setReviews] = useState(defaultReviews);
+  const { authState } = useMockStore();
 
-  useEffect(() => {
-    const raw = window.localStorage.getItem("rivant_client_payment_methods_v1");
-    if (raw) {
-      setMethods(JSON.parse(raw) as ClientMethod[]);
-    } else {
-      window.localStorage.setItem("rivant_client_payment_methods_v1", JSON.stringify(defaultMethods));
-    }
-    const storedReviews = window.localStorage.getItem("rivant_client_reviews_v1");
-    if (storedReviews) {
-      setReviews(JSON.parse(storedReviews) as typeof defaultReviews);
-    } else {
-      window.localStorage.setItem("rivant_client_reviews_v1", JSON.stringify(defaultReviews));
+  if (IS_EXPLICIT_MOCK_MODE) {
+    const mockAccount: ClientAccountReadModel = {
+      displayName: authState.user?.name ?? "Демо-клиент",
+      accountStatus: "active",
+      profileStatus: "active",
+      primaryAuthMethod: "email",
+      authMethods: [],
+      mfaEnabled: false,
+      securityState: "action_required",
+    };
+    return <AccountView account={mockAccount} mock />;
+  }
+
+  return <RealAccountPage />;
+}
+
+function RealAccountPage() {
+  const [account, setAccount] = useState<ClientAccountReadModel | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [accessDenied, setAccessDenied] = useState(false);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError("");
+    try {
+      setAccount(await readClientAccount(signal));
+      setAccessDenied(false);
+    } catch (loadError) {
+      if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+      if (loadError instanceof ClientApiError && (loadError.status === 401 || loadError.status === 403)) {
+        setAccessDenied(true);
+      } else {
+        setError("Не удалось загрузить данные аккаунта. Попробуйте позже.");
+      }
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  const saveMethods = (next: ClientMethod[]) => {
-    setMethods(next);
-    window.localStorage.setItem("rivant_client_payment_methods_v1", JSON.stringify(next));
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
-  const stats = useMemo(
-    () => ({
-      soldUsdt: deals.reduce((sum, deal) => sum + deal.usdtAmount, 0),
-      receivedRub: deals.reduce((sum, deal) => sum + deal.rubAmount, 0),
-      activeUsdt: deals.filter((deal) => isActiveStatus(deal.status)).reduce((sum, deal) => sum + deal.usdtAmount, 0),
-      total: deals.length,
-      completed: deals.filter((deal) => deal.status === "completed").length,
-      disputes: deals.filter((deal) => deal.status === "dispute_opened").length,
-    }),
-    [deals],
-  );
-
-  if (authState.user?.role !== "client") {
-    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
+  if (accessDenied) {
+    return <AuthGate message="Аккаунт доступен после входа через Client Auth v1." previewRole="client" />;
   }
+  if (loading) {
+    return (
+      <div className="grid min-h-[58vh] place-items-center text-sm font-bold text-slate-500">Загружаем аккаунт…</div>
+    );
+  }
+  if (error || !account) {
+    return (
+      <div className="mx-auto grid min-h-[58vh] max-w-xl place-items-center text-center">
+        <div>
+          <p className="text-sm leading-6 text-red-700" role="alert">
+            {error || "Данные аккаунта недоступны."}
+          </p>
+          <Button className="mt-4" variant="secondary" onClick={() => void load()}>
+            <RefreshCw size={16} /> Повторить
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return <AccountView account={account} />;
+}
 
-  const addMethod = () => {
-    const id = `pm_${Date.now()}`;
-    saveMethods([{ id, name: "Новый метод", status: "Пауза", primary: false, addedAt: "28.05.2026" }, ...methods]);
-  };
-
-  const makePrimary = (id: string) => saveMethods(methods.map((method) => ({ ...method, primary: method.id === id })));
-  const removeMethod = (id: string) => saveMethods(methods.filter((method) => method.id !== id));
+function AccountView({ account, mock = false }: { account: ClientAccountReadModel; mock?: boolean }) {
+  const router = useRouter();
+  const securityCopy =
+    account.securityState === "protected"
+      ? { title: "Аккаунт защищён", text: "Для входа подтверждена двухфакторная защита.", tone: "green" }
+      : account.securityState === "suspended"
+        ? {
+            title: "Доступ приостановлен",
+            text: "Обратитесь в поддержку, чтобы проверить статус аккаунта.",
+            tone: "red",
+          }
+        : { title: "Требуется проверка защиты", text: "Завершите обязательную настройку MFA.", tone: "amber" };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      <section className="rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)] p-4">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div>
-            <h1 className="text-3xl font-black text-slate-950">Кабинет</h1>
-            <p className="mt-1 text-sm text-slate-500">Оборот, сделки, отзывы и платежные методы клиента.</p>
+    <div className="mx-auto max-w-5xl space-y-5" data-testid="client-account-read-model">
+      <section className="rounded-[28px] border border-[#E1E8F0] bg-white p-5 shadow-[0_18px_55px_rgba(15,23,42,0.07)] sm:p-7">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#EAF4FD] text-[#1976D2]">
+              <UserRound size={25} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-3xl font-black tracking-[-0.035em] text-[#0B1728]">
+                  {account.displayName ?? "Имя профиля не указано"}
+                </h1>
+                {mock ? (
+                  <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.12em] text-violet-700">
+                    Mock mode
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-sm text-slate-500">Client account · статус {account.accountStatus}</p>
+            </div>
           </div>
           <Button onClick={() => router.push("/")}>Новый обмен</Button>
         </div>
-        <div className="mt-4 flex overflow-x-auto rounded-full border border-[#E5EAF0] bg-[#F7F9FC] p-1">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setTab(item.id)}
-              className={cn(
-                "min-w-max rounded-full px-4 py-2 text-sm font-black transition",
-                tab === item.id
-                  ? "bg-sky-100 text-sky-700 shadow-sm"
-                  : "text-slate-500 hover:bg-white hover:text-slate-900",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
+        <div className="rounded-[26px] border border-[#E1E8F0] bg-white p-5 shadow-[0_14px_42px_rgba(15,23,42,0.055)] sm:p-6">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#EEF6FF] text-[#1976D2]">
+              <KeyRound size={19} />
+            </span>
+            <div>
+              <h2 className="font-black text-[#0B1728]">Способы входа</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Подключённые методы Client Auth v1.</p>
+            </div>
+          </div>
+
+          <div className="mt-5 divide-y divide-[#E8EDF3]">
+            {account.authMethods.length > 0 ? (
+              account.authMethods.map((method) => {
+                const Icon = providerIcon[method.provider];
+                return (
+                  <div
+                    key={method.provider}
+                    className="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-600">
+                        <Icon size={17} />
+                      </span>
+                      <div>
+                        <div className="text-sm font-black text-[#0B1728]">{providerLabel[method.provider]}</div>
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          {method.provider === account.primaryAuthMethod ? "Основной способ" : "Подключён"}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-black text-emerald-700">
+                      Подключён
+                    </span>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="py-5 text-sm leading-6 text-slate-500">Подключённые способы входа пока не найдены.</p>
+            )}
+          </div>
+        </div>
+
+        <div
+          className={`rounded-[26px] border p-5 shadow-[0_14px_42px_rgba(15,23,42,0.055)] sm:p-6 ${
+            securityCopy.tone === "green"
+              ? "border-emerald-100 bg-[#F5FCF9]"
+              : securityCopy.tone === "red"
+                ? "border-red-100 bg-red-50/60"
+                : "border-amber-100 bg-amber-50/60"
+          }`}
+        >
+          <span
+            className={`grid h-11 w-11 place-items-center rounded-2xl ${
+              securityCopy.tone === "green"
+                ? "bg-emerald-100 text-emerald-700"
+                : securityCopy.tone === "red"
+                  ? "bg-red-100 text-red-700"
+                  : "bg-amber-100 text-amber-700"
+            }`}
+          >
+            {account.securityState === "protected" ? <ShieldCheck size={21} /> : <LockKeyhole size={21} />}
+          </span>
+          <h2 className="mt-5 text-xl font-black text-[#0B1728]">{securityCopy.title}</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">{securityCopy.text}</p>
+          <dl className="mt-5 grid gap-3 rounded-2xl bg-white/75 p-4 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">MFA</dt>
+              <dd className="font-black text-[#0B1728]">{account.mfaEnabled ? "Включена" : "Не подтверждена"}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Состояние профиля</dt>
+              <dd className="font-black text-[#0B1728]">{account.profileStatus}</dd>
+            </div>
+          </dl>
         </div>
       </section>
 
-      {tab === "overview" ? (
-        <section className="rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)] p-5">
-          <h2 className="text-xl font-black text-slate-950">Оборот аккаунта</h2>
-          <div className="mt-4 grid gap-3 md:grid-cols-4 xl:grid-cols-7">
-            <Stat label="Продано USDT" value={formatUsdt(stats.soldUsdt)} />
-            <Stat label="Получено RUB" value={formatRub(stats.receivedRub)} />
-            <Stat label="В активных сделках" value={formatUsdt(stats.activeUsdt)} />
-            <Stat label="Всего сделок" value={`${stats.total}`} />
-            <Stat label="Завершено" value={`${stats.completed}`} />
-            <Stat label="Споров" value={`${stats.disputes}`} />
-            <Stat label="Среднее время сделки" value="14 мин" />
-          </div>
-        </section>
-      ) : null}
-
-      {tab === "deals" ? <DealsTable deals={deals} onOpen={(id) => router.push(`/deal/${id}`)} /> : null}
-
-      {tab === "reviews" ? (
-        <section className="rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)] p-5">
-          <h2 className="text-xl font-black text-slate-950">Отзывы</h2>
-          <div className="mt-4 grid gap-3 xl:grid-cols-3">
-            {reviews.map((review) => (
-              <div key={review.id} className="rounded-2xl border border-[#E5EAF0] bg-[#F7F9FC] p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="font-black text-slate-950">{review.trader}</div>
-                  <div className="flex items-center gap-1 text-sm font-black text-sky-700">
-                    <Star size={15} />
-                    {review.rating}/5
-                  </div>
-                </div>
-                <p className="mt-3 text-sm leading-6 text-slate-500">“{review.text}”</p>
-                <div className="mt-3 text-xs font-bold text-slate-500">Дата сделки: {review.date}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {tab === "methods" ? (
-        <section className="rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-          <div className="flex items-center justify-between gap-3 border-b border-[#E5EAF0] p-4">
-            <h2 className="text-xl font-black text-slate-950">Платежные методы</h2>
-            <Button size="sm" onClick={addMethod}>
-              <Plus size={15} />
-              Добавить метод
-            </Button>
-          </div>
-          <div className="divide-y divide-[#E5EAF0]">
-            {methods.map((method) => (
-              <div
-                key={method.id}
-                className="grid gap-3 px-4 py-3 transition hover:bg-sky-50/45 md:grid-cols-[1fr_0.7fr_0.8fr_0.8fr_auto] md:items-center"
-              >
-                <div className="font-black text-slate-950">{method.name}</div>
-                <div className="text-sm font-bold text-slate-500">{method.status}</div>
-                <div className="text-sm font-bold text-slate-600">{method.primary ? "Основной" : "Не основной"}</div>
-                <div className="text-sm text-slate-500">{method.addedAt}</div>
-                <div className="flex gap-2 md:justify-end">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={method.primary}
-                    onClick={() => makePrimary(method.id)}
-                  >
-                    Сделать основным
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => removeMethod(method.id)}>
-                    <Trash2 size={14} />
-                    Удалить
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function DealsTable({
-  deals,
-  onOpen,
-}: {
-  deals: ReturnType<typeof useMockStore>["deals"];
-  onOpen: (id: string) => void;
-}) {
-  return (
-    <section className="rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-      <div className="border-b border-[#E5EAF0] p-4">
-        <h2 className="text-xl font-black text-slate-950">Сделки</h2>
-      </div>
-      <div className="divide-y divide-[#E5EAF0]">
-        {deals.slice(0, 8).map((deal) => {
-          return (
-            <div
-              key={deal.id}
-              className="grid gap-3 px-4 py-3 transition hover:bg-sky-50/45 xl:grid-cols-[1fr_0.75fr_1fr_0.8fr_0.9fr_0.8fr_auto] xl:items-center"
-            >
-              <div className="font-black text-slate-950">{deal.id}</div>
-              <div className="text-sm text-slate-500">{formatDate(deal.createdAt)}</div>
-              <div className="text-sm font-black text-slate-800">Исполнитель {deal.assignedExecutor.code}</div>
-              <div className="text-sm font-black text-slate-950">{formatUsdt(deal.usdtAmount)}</div>
-              <div className="text-sm font-black text-slate-950">{formatRub(deal.rubAmount)}</div>
-              <StatusChip status={deal.status} />
-              <Button size="sm" variant="secondary" onClick={() => onOpen(deal.id)}>
-                Открыть
-              </Button>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-[#E5EAF0] bg-[#F7F9FC] p-3">
-      <div className="text-[11px] font-black uppercase tracking-[0.12em] text-slate-500">{label}</div>
-      <div className="mt-2 text-lg font-black text-slate-950">{value}</div>
+      <p className="px-1 text-xs leading-5 text-slate-400">
+        В кабинете не показываются внутренние идентификаторы и служебные данные аккаунта.
+      </p>
     </div>
   );
 }

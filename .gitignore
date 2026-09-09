@@ -1,13 +1,14 @@
 .next/
 .playwright-cli/
 node_modules/
-.env*
+.env
+.env.*
 !.env.example
 npm-debug.log*
 tsconfig.tsbuildinfo
 
 # Generated test and review artifacts
-output/playwright/
+output/
 playwright-report/
 test-results/
 blob-report/
@@ -15,3 +16,24 @@ blob-report/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local runtime and coverage artifacts
+coverage/
+supabase/.temp/
+*.log
+
+# Local database backups (keep migrations and schema SQL tracked)
+/backups/
+/backup/
+*.dump
+*.backup
+*.sql.gz
+
+# Credentials and database password files
+*.pem
+*.key
+*.p12
+*.pfx
+.pgpass
+*.pgpass
+live.pgpass

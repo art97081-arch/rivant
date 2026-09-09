@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, context: RouteContext) {
-  const mutation = requireAdminMutation(request);
+  const mutation = await requireAdminMutation(request);
   if (!mutation.ok) return adminApiJson({ error: mutation.error }, { status: mutation.status });
   let payload: unknown;
   try {

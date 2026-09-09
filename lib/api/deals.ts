@@ -17,6 +17,7 @@ import {
   type JsonRecord,
   type OpenSupportCaseInput,
 } from "@/lib/api/client-api-contract";
+import { calculatePricingPreview } from "@/lib/api/pricing-preview-core";
 import { createSupabaseServiceRoleClient } from "@/lib/supabase/service-role";
 import type { DealLifecycleStatus } from "@/lib/types";
 
@@ -114,6 +115,20 @@ type RapiraQuote = {
   fetchedAt: string;
 };
 
+type PricingConfigRow = {
+  pricing_version: string;
+  rivant_percent: number | string;
+  merchant_min_percent: number | string;
+  quote_ttl_seconds: number;
+};
+
+type PricingTierRow = {
+  min_rub_amount: number | string;
+  max_rub_amount: number | string | null;
+  economy_percent: number | string;
+  merchant_percent: number | string;
+};
+
 type NormalizedDeal = ReturnType<typeof normalizeDealRow>;
 type DealWithClientState = NormalizedDeal & {
   paymentDetails: ReturnType<typeof normalizePaymentDetails>;
@@ -127,20 +142,49 @@ type OpenSupportCaseResult = {
   supportCaseId?: string;
 };
 
+type GuestAtomicCreateRow = {
+  deal_id: string;
+  profile_id: string;
+  created: boolean;
+};
+
 function databaseError(error: DatabaseError): ApiResult<never> {
-  if (error.code === "42501") return { ok: false, status: 403, error: error.message };
+  if (error.code === "42501") return { ok: false, status: 403, error: "Deal access was rejected." };
   if (error.code === "P0002" || error.code === "PGRST116") return { ok: false, status: 404, error: "Deal not found." };
   if (["23505", "23514", "40001"].includes(error.code ?? "")) {
-    return { ok: false, status: 409, error: error.message };
+    return { ok: false, status: 409, error: "Deal request conflicts with existing state." };
   }
   if (["22023", "22P02", "23503"].includes(error.code ?? "")) {
-    return { ok: false, status: 400, error: error.message };
+    return { ok: false, status: 400, error: "Deal request is invalid." };
   }
   if (error.code === "PGRST202") {
     return { ok: false, status: 503, error: "Required deal RPC is not available." };
   }
 
   return { ok: false, status: 500, error: "Deal backend request failed." };
+}
+
+function guestCreateDatabaseError(error: DatabaseError): ApiResult<never> {
+  if (error.code === "42501") return { ok: false, status: 403, error: "Guest deal access was rejected." };
+  if (error.code === "P0002" || error.code === "PGRST116") {
+    return { ok: false, status: 404, error: "Guest session was not found." };
+  }
+  if (["23505", "23514", "40001"].includes(error.code ?? "")) {
+    return { ok: false, status: 409, error: "Guest deal request conflicts with an existing create attempt." };
+  }
+  if (["22023", "22P02", "23503"].includes(error.code ?? "")) {
+    return { ok: false, status: 400, error: "Guest deal request is invalid." };
+  }
+  if (error.code === "PGRST202") {
+    return { ok: false, status: 503, error: "Atomic guest deal creation is unavailable." };
+  }
+  return { ok: false, status: 500, error: "Guest deal backend request failed." };
+}
+
+function parseGuestAtomicCreate(value: unknown): GuestAtomicCreateRow | null {
+  if (!isRecord(value)) return null;
+  if (!isUuid(value.deal_id) || !isUuid(value.profile_id) || typeof value.created !== "boolean") return null;
+  return { deal_id: value.deal_id, profile_id: value.profile_id, created: value.created };
 }
 
 function normalizeDealRow(row: DealRow) {
@@ -303,10 +347,11 @@ export async function createDealInDatabase(
   input: CreateDealInput,
   clientId: string,
   requestId: string,
+  source: "client_api_v1" | "guest_api_v1" = "client_api_v1",
 ): Promise<ApiResult<DealWithClientState>> {
   const retryLookup = await supabase.rpc(
     clientDealRpcNames.create,
-    buildCreateDealRpcArgs(input, clientId, requestId, null, null),
+    buildCreateDealRpcArgs(input, clientId, requestId, null, null, source),
   );
   if (!retryLookup.error) {
     if (!isUuid(retryLookup.data)) {
@@ -321,12 +366,101 @@ export async function createDealInDatabase(
 
   const { data, error } = await supabase.rpc(
     clientDealRpcNames.create,
-    buildCreateDealRpcArgs(input, clientId, requestId, quote.value.rate, quote.value.fetchedAt),
+    buildCreateDealRpcArgs(input, clientId, requestId, quote.value.rate, quote.value.fetchedAt, source),
   );
   if (error) return databaseError(error);
   if (!isUuid(data)) return { ok: false, status: 500, error: "Pricing RPC returned an invalid deal id." };
 
   return readDealFromDatabase(supabase, data, clientId);
+}
+
+export async function createGuestDealInDatabase(
+  supabase: SupabaseClient,
+  input: CreateDealInput,
+  tokenHash: string,
+  requestId: string,
+  contact: { ciphertext: string; masked: string },
+): Promise<ApiResult<{ deal: DealWithClientState; created: boolean }>> {
+  const rpcArgs = (rate: string | null, fetchedAt: string | null) => ({
+    p_token_hash: tokenHash,
+    p_request_id: requestId,
+    p_rub_amount: input.rubAmount,
+    p_rapira_rate: rate,
+    p_rapira_rate_fetched_at: fetchedAt,
+    p_payment_details: input.paymentDetails,
+    p_network: input.network,
+    p_contact_ciphertext: contact.ciphertext,
+    p_contact_masked: contact.masked,
+  });
+
+  let result = await supabase.rpc("guest_deal_create_atomic_v1", rpcArgs(null, null));
+  if (result.error?.code === "P0002" && result.error.message === "guest deal creation requires a pricing quote") {
+    const quote = await fetchRapiraRate();
+    if (!quote.ok) return quote;
+    result = await supabase.rpc("guest_deal_create_atomic_v1", rpcArgs(quote.value.rate, quote.value.fetchedAt));
+  }
+  if (result.error) return guestCreateDatabaseError(result.error);
+
+  const created = parseGuestAtomicCreate(result.data);
+  if (!created) return { ok: false, status: 500, error: "Atomic guest deal RPC returned an invalid result." };
+  const deal = await readDealFromDatabase(supabase, created.deal_id, created.profile_id);
+  if (!deal.ok) return deal;
+  return { ok: true, value: { deal: deal.value, created: created.created } };
+}
+
+export async function readPricingPreview(
+  supabase: SupabaseClient,
+  rubAmount: string,
+): Promise<ApiResult<{ rate: string; usdtAmount: string; quoteCreatedAt: string; quoteExpiresAt: string }>> {
+  const quote = await fetchRapiraRate();
+  if (!quote.ok) return quote;
+
+  const configResult = await supabase
+    .from("pricing_platform_configs")
+    .select("pricing_version, rivant_percent, merchant_min_percent, quote_ttl_seconds")
+    .eq("is_active", true)
+    .single<PricingConfigRow>();
+  if (configResult.error) return databaseError(configResult.error);
+
+  const tiersResult = await supabase
+    .from("pricing_tiers")
+    .select("min_rub_amount, max_rub_amount, economy_percent, merchant_percent")
+    .eq("pricing_version", configResult.data.pricing_version)
+    .eq("is_active", true)
+    .returns<PricingTierRow[]>();
+  if (tiersResult.error) return databaseError(tiersResult.error);
+
+  const amount = Number(rubAmount);
+  const matchingTiers = (tiersResult.data ?? []).filter(
+    (tier) =>
+      amount >= Number(tier.min_rub_amount) && (tier.max_rub_amount === null || amount < Number(tier.max_rub_amount)),
+  );
+  if (matchingTiers.length !== 1) {
+    return { ok: false, status: 503, error: "Pricing configuration is unavailable for this amount." };
+  }
+
+  try {
+    const tier = matchingTiers[0]!;
+    const preview = calculatePricingPreview({
+      rubAmount,
+      rapiraRate: quote.value.rate,
+      economyPercent: String(tier.economy_percent),
+      rivantPercent: String(configResult.data.rivant_percent),
+      merchantPercent: String(tier.merchant_percent),
+      merchantMinPercent: String(configResult.data.merchant_min_percent),
+    });
+    const createdAtMs = Date.parse(quote.value.fetchedAt);
+    return {
+      ok: true,
+      value: {
+        ...preview,
+        quoteCreatedAt: quote.value.fetchedAt,
+        quoteExpiresAt: new Date(createdAtMs + configResult.data.quote_ttl_seconds * 1000).toISOString(),
+      },
+    };
+  } catch {
+    return { ok: false, status: 503, error: "Pricing configuration is unavailable for this amount." };
+  }
 }
 
 export async function readDealFromDatabase(

@@ -37,6 +37,7 @@ export type AdminDealListItem = {
   sentPartsCount: number;
   totalPartsCount: number;
   supportStatus: DealSupportCaseStatus | null;
+  accessMode?: "registered" | "guest";
 };
 
 export type ControlPayoutPart = {
@@ -232,6 +233,13 @@ export async function listAdminControlDeals(signal?: AbortSignal) {
 
 export async function readAdminControlDeal(dealId: string, signal?: AbortSignal) {
   return requestJson<AdminDealDetail>(`/api/admin/deals/${encodeURIComponent(dealId)}`, { signal });
+}
+
+export async function revealAdminGuestContact(dealId: string) {
+  return requestJson<{ channel: "telegram"; telegramHandle: string; masked: string }>(
+    `/api/internal/deals/${encodeURIComponent(dealId)}/guest-contact`,
+    { method: "POST" },
+  );
 }
 
 export async function listAdminControlMerchants(signal?: AbortSignal) {

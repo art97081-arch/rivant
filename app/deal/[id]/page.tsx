@@ -189,14 +189,13 @@ export default function DealPage() {
   const [supportReason, setSupportReason] = useState<DealSupportReason>("payment_delayed");
   const [supportComment, setSupportComment] = useState("");
   const [copyStatus, setCopyStatus] = useState<"idle" | "success" | "error">("idle");
-  const inFlightRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const requestIdsRef = useRef(new Map<string, string>());
   const deal = USE_BACKEND ? backendDeal : mockDeal ? mapMockDeal(mockDeal) : null;
 
   const refreshDeal = useCallback(async (showLoading = false) => {
-    if (!USE_BACKEND || inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (!USE_BACKEND) return;
+    abortRef.current?.abort();
     setRefreshPending(true);
     if (showLoading) setReadPending(true);
     const controller = new AbortController();
@@ -212,10 +211,11 @@ export default function DealPage() {
       setReadError(apiError);
       if ([401, 403, 404].includes(apiError.status)) setBackendDeal(null);
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      inFlightRef.current = false;
-      setRefreshPending(false);
-      setReadPending(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setRefreshPending(false);
+        setReadPending(false);
+      }
     }
   }, [params.id, setBackendDeal, setNowMs, setReadError, setReadPending, setRefreshPending]);
 

@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, context: RouteContext) {
-  const mutation = requireSupportMutation(request);
+  const mutation = await requireSupportMutation(request);
   if (!mutation.ok) return supportApiJson({ error: mutation.error }, { status: mutation.status });
   let payload: unknown;
   try {

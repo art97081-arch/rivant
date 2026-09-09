@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 type MerchantDealRouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, context: MerchantDealRouteContext) {
-  const actor = requireMerchantActor(request);
+  const actor = await requireMerchantActor(request);
   if (!actor.ok) return merchantApiJson({ error: actor.error }, { status: actor.status });
 
   const { id } = await context.params;

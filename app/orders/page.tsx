@@ -1,202 +1,248 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MessageCircle, TimerReset, X } from "lucide-react";
-import type { Deal, DealStatus } from "@/lib/types";
-import { useMockStore } from "@/lib/mock-store";
-import { cn, formatDate, formatRub, formatSla, formatUsdt, isActiveStatus, statusLabels } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { StatusChip } from "@/components/deals/status-chip";
+import { ArrowRight, Clock3, RefreshCw, WalletCards } from "lucide-react";
+
 import { AuthGate } from "@/components/auth/auth-gate";
-import { DealChat } from "@/components/deals/deal-chat";
+import { Button } from "@/components/ui/button";
+import { ClientApiError, readClientDeals, type ClientDealListItem } from "@/lib/client-ui-api";
+import { useMockStore } from "@/lib/mock-store";
+import type { DealLifecycleStatus } from "@/lib/types";
+import { cn, formatDate, formatRub, formatUsdt } from "@/lib/utils";
 
-type Tab = "active" | "history" | "disputes" | "cancelled";
+const IS_EXPLICIT_MOCK_MODE = process.env.NEXT_PUBLIC_APP_MODE === "mock";
+const TERMINAL_STATUSES = new Set<DealLifecycleStatus>(["completed", "cancelled", "expired"]);
 
-const tabs: { id: Tab; label: string }[] = [
-  { id: "active", label: "Активные" },
-  { id: "history", label: "История" },
-  { id: "disputes", label: "Споры" },
-  { id: "cancelled", label: "Отмененные" },
-];
+const statusText: Record<DealLifecycleStatus, string> = {
+  rate_locked: "Курс зафиксирован",
+  waiting_for_usdt: "Ожидаем USDT",
+  client_reported_usdt_sent: "Проверяем USDT",
+  usdt_received: "USDT получены",
+  dispatching_executor: "Назначаем исполнителя",
+  executor_assigned: "Исполнитель назначен",
+  executor_accepted: "Исполнитель принял",
+  rub_payout_in_progress: "RUB переводятся",
+  rub_sent: "Проверьте RUB",
+  waiting_client_confirmation: "Проверьте RUB",
+  usdt_release_pending: "Готовим выдачу USDT",
+  support_review: "Проверка поддержки",
+  dispute_opened: "Открыт спор",
+  completed: "Завершена",
+  cancelled: "Отменена",
+  expired: "Истекла",
+};
+
+function publicId(id: string) {
+  return `RVN-${id.replaceAll("-", "").slice(-10).toUpperCase()}`;
+}
 
 export default function OrdersPage() {
-  const router = useRouter();
-  const { deals, authState } = useMockStore();
-  const [tab, setTab] = useState<Tab>("active");
-  const [chatDealId, setChatDealId] = useState<string | null>(null);
-  const activeDeal = deals.find((deal) => isActiveStatus(deal.status));
-  const chatDeal = deals.find((deal) => deal.id === chatDealId) ?? null;
+  const { deals: mockDeals } = useMockStore();
+  const mockItems = useMemo<ClientDealListItem[]>(
+    () =>
+      mockDeals.map((deal) => ({
+        id: deal.id,
+        publicId: publicId(deal.id),
+        status: deal.status,
+        rubAmount: deal.rubAmount,
+        usdtAmount: deal.usdtAmount,
+        network: deal.network,
+        createdAt: deal.createdAt,
+        paymentMethod: {
+          methodType: deal.paymentMethod.type,
+          bankName: deal.paymentMethod.name,
+          maskedRecipient: "Демо",
+        },
+      })),
+    [mockDeals],
+  );
 
-  const filtered = useMemo(() => {
-    if (tab === "active") return deals.filter((deal) => isActiveStatus(deal.status));
-    if (tab === "disputes")
-      return deals.filter((deal) => deal.status === "dispute_opened" || deal.status === "support_review");
-    if (tab === "cancelled") return deals.filter((deal) => deal.status === "cancelled");
-    return deals.filter((deal) => !isActiveStatus(deal.status));
-  }, [deals, tab]);
+  if (IS_EXPLICIT_MOCK_MODE) {
+    return <OrdersView deals={mockItems} loading={false} onLoadMore={null} />;
+  }
+  return <RealOrdersPage />;
+}
 
-  if (authState.user?.role !== "client") {
-    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
+function RealOrdersPage() {
+  const [deals, setDeals] = useState<ClientDealListItem[]>([]);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [accessDenied, setAccessDenied] = useState(false);
+
+  const load = useCallback(async (offset: number, append: boolean, signal?: AbortSignal) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const result = await readClientDeals(offset, 20, signal);
+      setDeals((current) => (append ? [...current, ...result.deals] : result.deals));
+      setNextOffset(result.nextOffset);
+      setAccessDenied(false);
+    } catch (loadError) {
+      if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+      if (loadError instanceof ClientApiError && (loadError.status === 401 || loadError.status === 403)) {
+        setAccessDenied(true);
+      } else {
+        setError("Не удалось загрузить сделки. Обновите страницу или попробуйте позже.");
+      }
+    } finally {
+      if (append) setLoadingMore(false);
+      else setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(0, false, controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  if (accessDenied) {
+    return <AuthGate message="История сделок доступна после входа в Client Auth v1." previewRole="client" />;
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      {activeDeal ? (
-        <ActiveDeal
-          deal={activeDeal}
-          onOpen={() => router.push(`/deal/${activeDeal.id}`)}
-          onChat={() => setChatDealId(activeDeal.id)}
-        />
-      ) : (
-        <section className="rounded-[24px] border border-[#E5EAF0] bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-          <h2 className="text-2xl font-black text-slate-950">У вас нет активных сделок</h2>
-          <p className="mt-2 text-sm text-slate-500">Можно начать новый обмен или посмотреть историю ниже.</p>
-          <Button className="mt-4" onClick={() => router.push("/")}>
-            Начать обмен
-          </Button>
-        </section>
-      )}
+    <OrdersView
+      deals={deals}
+      loading={loading}
+      error={error}
+      loadingMore={loadingMore}
+      onRetry={() => void load(0, false)}
+      onLoadMore={nextOffset === null ? null : () => void load(nextOffset, true)}
+    />
+  );
+}
 
-      <section className="overflow-hidden rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-        <div className="flex flex-col gap-3 border-b border-[#E5EAF0] p-4 xl:flex-row xl:items-center xl:justify-between">
+function OrdersView({
+  deals,
+  loading,
+  error = "",
+  loadingMore = false,
+  onRetry,
+  onLoadMore,
+}: {
+  deals: ClientDealListItem[];
+  loading: boolean;
+  error?: string;
+  loadingMore?: boolean;
+  onRetry?: () => void;
+  onLoadMore: (() => void) | null;
+}) {
+  const router = useRouter();
+  const activeCount = deals.filter((deal) => !TERMINAL_STATUSES.has(deal.status)).length;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5" data-testid="client-orders-read-model">
+      <section className="overflow-hidden rounded-[26px] border border-[#E1E8F0] bg-white shadow-[0_18px_55px_rgba(15,23,42,0.07)]">
+        <div className="flex flex-col gap-4 border-b border-[#E8EDF3] px-5 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-7">
           <div>
-            <h1 className="text-2xl font-black text-slate-950">Мои сделки</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              {activeDeal
-                ? "Активная сделка сверху, ниже история и спорные сделки."
-                : "Активных сделок нет. Ниже вся история обменов."}
+            <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[#1976D2]">Client Cabinet</p>
+            <h1 className="mt-2 text-3xl font-black tracking-[-0.035em] text-[#0B1728]">Мои сделки</h1>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Только заявки, связанные с вашим защищённым аккаунтом.
             </p>
           </div>
-          <div className="flex overflow-x-auto rounded-full border border-[#E5EAF0] bg-[#F7F9FC] p-1">
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setTab(item.id)}
-                className={cn(
-                  "min-w-max rounded-full px-4 py-2 text-sm font-black transition",
-                  tab === item.id
-                    ? "bg-sky-100 text-sky-700 shadow-sm"
-                    : "text-slate-500 hover:bg-white hover:text-slate-900",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="inline-flex w-fit items-center gap-2 rounded-full bg-[#EEF6FF] px-4 py-2 text-sm font-black text-[#1768B5]">
+            <Clock3 size={16} /> Активных: {activeCount}
           </div>
         </div>
 
-        <div className="hidden grid-cols-[1fr_0.75fr_1fr_0.7fr_0.8fr_0.65fr_0.8fr_auto] gap-4 border-b border-[#E5EAF0] bg-[#F7F9FC] px-4 py-3 text-xs font-black uppercase tracking-[0.12em] text-slate-500 xl:grid">
-          <div>ID</div>
-          <div>Дата</div>
-          <div>Исполнитель</div>
-          <div>USDT</div>
-          <div>RUB</div>
-          <div>Курс</div>
-          <div>Статус</div>
-          <div></div>
-        </div>
-        <div className="divide-y divide-[#E5EAF0]">
-          {filtered.map((deal) => (
-            <div
-              key={deal.id}
-              className="grid gap-3 px-4 py-3 transition hover:bg-sky-50/45 xl:grid-cols-[1fr_0.75fr_1fr_0.7fr_0.8fr_0.65fr_0.8fr_auto] xl:items-center"
-            >
-              <div className="font-black text-slate-950">{deal.id}</div>
-              <div className="text-sm text-slate-500">{formatDate(deal.createdAt)}</div>
-              <div className="text-sm font-black text-slate-800">Исполнитель {deal.assignedExecutor.code}</div>
-              <div className="text-sm font-black text-slate-950">{formatUsdt(deal.usdtAmount)}</div>
-              <div className="text-sm font-black text-slate-950">{formatRub(deal.rubAmount)}</div>
-              <div className="text-sm text-slate-600">{deal.rate.toFixed(2)}</div>
-              <StatusChip status={deal.status} />
-              <Button size="sm" variant="secondary" onClick={() => router.push(`/deal/${deal.id}`)}>
-                Открыть
+        {loading ? (
+          <div className="grid min-h-64 place-items-center px-6 text-sm font-bold text-slate-500">
+            Загружаем сделки…
+          </div>
+        ) : error ? (
+          <div className="grid min-h-64 place-items-center px-6 text-center">
+            <div>
+              <p className="max-w-md text-sm leading-6 text-red-700" role="alert">
+                {error}
+              </p>
+              {onRetry ? (
+                <Button className="mt-4" variant="secondary" onClick={onRetry}>
+                  <RefreshCw size={16} /> Повторить
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : deals.length === 0 ? (
+          <div className="grid min-h-72 place-items-center px-6 py-10 text-center">
+            <div className="max-w-md">
+              <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#EEF6FF] text-[#1976D2]">
+                <WalletCards size={25} />
+              </span>
+              <h2 className="mt-5 text-xl font-black text-[#0B1728]">Сделок пока нет</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-500">
+                После первого обмена заявка и её статус появятся здесь.
+              </p>
+              <Button className="mt-5" onClick={() => router.push("/")}>
+                Начать обмен
               </Button>
             </div>
-          ))}
-          {filtered.length === 0 ? <div className="p-6 text-sm text-slate-500">В этом разделе сделок нет.</div> : null}
-        </div>
-      </section>
-
-      {chatDeal ? (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/20 backdrop-blur-[2px]">
-          <button
-            type="button"
-            aria-label="Закрыть чат сделки"
-            className="absolute inset-0 cursor-default"
-            onClick={() => setChatDealId(null)}
-          />
-          <aside className="relative h-full w-full max-w-[440px] border-l border-[#E5EAF0] bg-white shadow-[-20px_0_50px_rgba(15,23,42,0.16)]">
-            <div className="flex h-14 items-center justify-between border-b border-[#E5EAF0] px-4">
-              <div className="text-sm font-black text-slate-950">Чат сделки</div>
-              <button
-                onClick={() => setChatDealId(null)}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          </div>
+        ) : (
+          <div className="divide-y divide-[#E8EDF3]">
+            {deals.map((deal) => (
+              <article
+                key={deal.id}
+                className="grid gap-4 px-5 py-5 transition hover:bg-[#F8FBFF] sm:px-7 lg:grid-cols-[1.15fr_0.9fr_0.9fr_0.8fr_auto] lg:items-center"
               >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="h-[calc(100%-56px)]">
-              <DealChat deal={chatDeal} compact />
-            </div>
-          </aside>
-        </div>
-      ) : null}
+                <div className="min-w-0">
+                  <div className="font-mono text-sm font-black tracking-[0.04em] text-[#0B1728]">{deal.publicId}</div>
+                  <div className="mt-1 text-xs text-slate-500">{formatDate(deal.createdAt)}</div>
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-400">Сумма</div>
+                  <div className="mt-1 font-black text-[#0B1728]">{formatRub(deal.rubAmount)}</div>
+                  <div className="mt-0.5 text-sm font-bold text-slate-500">{formatUsdt(deal.usdtAmount)}</div>
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-400">Получение</div>
+                  <div className="mt-1 text-sm font-black text-[#0B1728]">{paymentMethodLabel(deal)}</div>
+                  <div className="mt-0.5 text-xs font-bold text-slate-500">Сеть {deal.network}</div>
+                </div>
+                <div>
+                  <span
+                    className={cn(
+                      "inline-flex rounded-full px-3 py-1.5 text-xs font-black",
+                      deal.status === "completed" && "bg-emerald-50 text-emerald-700",
+                      (deal.status === "cancelled" || deal.status === "expired") && "bg-slate-100 text-slate-600",
+                      (deal.status === "support_review" || deal.status === "dispute_opened") &&
+                        "bg-amber-50 text-amber-700",
+                      !TERMINAL_STATUSES.has(deal.status) &&
+                        deal.status !== "support_review" &&
+                        deal.status !== "dispute_opened" &&
+                        "bg-[#EEF6FF] text-[#1768B5]",
+                    )}
+                  >
+                    {statusText[deal.status]}
+                  </span>
+                </div>
+                <Button variant="secondary" onClick={() => router.push(`/deal/${deal.id}`)}>
+                  Открыть сделку <ArrowRight size={16} />
+                </Button>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {!loading && onLoadMore ? (
+          <div className="border-t border-[#E8EDF3] p-5 text-center">
+            <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+              {loadingMore ? "Загружаем…" : "Показать ещё"}
+            </Button>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
 
-function ActiveDeal({ deal, onOpen, onChat }: { deal: Deal; onOpen: () => void; onChat: () => void }) {
-  return (
-    <section className="rounded-[20px] border border-sky-100 bg-white p-4 shadow-[0_18px_50px_rgba(14,165,233,0.10)]">
-      <div className="grid gap-4 xl:grid-cols-[1fr_auto] xl:items-center">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-xl font-black text-slate-950">Активная сделка {deal.id}</h2>
-            <StatusChip status={deal.status} />
-          </div>
-          <div className="mt-3 grid gap-3 md:grid-cols-6">
-            <Info label="Исполнитель" value={`Исполнитель ${deal.assignedExecutor.code}`} />
-            <Info label="USDT → RUB" value={`${formatUsdt(deal.usdtAmount)} → ${formatRub(deal.rubAmount)}`} />
-            <Info label="Курс" value={deal.rate.toFixed(2)} />
-            <Info label="Статус" value={statusLabels[deal.status]} />
-            <Info label="Следующий шаг" value={nextStep(deal.status)} />
-            <Info label="SLA" value={formatSla(deal.expiresAt)} icon={<TimerReset size={14} />} />
-          </div>
-        </div>
-        <div className="flex gap-2 xl:justify-end">
-          <Button variant="secondary" onClick={onChat}>
-            <MessageCircle size={16} />
-            Чат
-          </Button>
-          <Button onClick={onOpen}>Открыть сделку</Button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Info({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
-  return (
-    <div className="min-w-0 rounded-xl border border-[#E5EAF0] bg-[#F7F9FC] p-3">
-      <div className="text-[11px] font-black uppercase tracking-[0.12em] text-slate-500">{label}</div>
-      <div className="mt-1 flex items-center gap-2 truncate font-black text-slate-950">
-        {icon}
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function nextStep(status: DealStatus) {
-  if (
-    ["rate_locked", "waiting_for_usdt", "dispatching_executor", "executor_assigned", "executor_accepted"].includes(
-      status,
-    )
-  ) {
-    return "Перевести USDT";
-  }
-  if (status === "usdt_received" || status === "rub_payout_in_progress") return "Ожидать выплату";
-  if (status === "rub_sent" || status === "waiting_client_confirmation") return "Проверить RUB";
-  return statusLabels[status];
+function paymentMethodLabel(deal: ClientDealListItem) {
+  if (!deal.paymentMethod) return "Не указано";
+  const type =
+    deal.paymentMethod.methodType === "sbp" ? "СБП" : deal.paymentMethod.methodType === "card" ? "Карта" : "Банк";
+  return deal.paymentMethod.bankName ? `${type} · ${deal.paymentMethod.bankName}` : type;
 }

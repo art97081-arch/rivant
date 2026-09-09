@@ -1,105 +1,110 @@
 "use client";
 
-import { useState } from "react";
-import { Headphones, Plus } from "lucide-react";
-import { useMockStore } from "@/lib/mock-store";
-import { Button } from "@/components/ui/button";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Headphones } from "lucide-react";
+
 import { AuthGate } from "@/components/auth/auth-gate";
+import { Button } from "@/components/ui/button";
+import { ClientApiError, readClientDeals, type ClientDealListItem } from "@/lib/client-ui-api";
+import { useMockStore } from "@/lib/mock-store";
+
+const IS_EXPLICIT_MOCK_MODE = process.env.NEXT_PUBLIC_APP_MODE === "mock";
 
 export default function SupportPage() {
-  const { deals, authState } = useMockStore();
-  const [tickets, setTickets] = useState([
-    {
-      id: "sup_104",
-      dealId: "deal_active_101",
-      topic: "Проверка выплаты RUB",
-      status: "Открыто",
-      updatedAt: "28.05, 18:20",
-    },
-  ]);
+  const router = useRouter();
+  const { deals: mockDeals } = useMockStore();
+  const mockItems = useMemo<ClientDealListItem[]>(
+    () =>
+      mockDeals.slice(0, 5).map((deal) => ({
+        id: deal.id,
+        publicId: deal.id,
+        status: deal.status,
+        rubAmount: deal.rubAmount,
+        usdtAmount: deal.usdtAmount,
+        network: deal.network,
+        createdAt: deal.createdAt,
+        paymentMethod: null,
+      })),
+    [mockDeals],
+  );
+  const [deals, setDeals] = useState<ClientDealListItem[]>(IS_EXPLICIT_MOCK_MODE ? mockItems : []);
+  const [loading, setLoading] = useState(!IS_EXPLICIT_MOCK_MODE);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [error, setError] = useState("");
 
-  if (authState.user?.role !== "client") {
-    return <AuthGate message="Для просмотра клиентской части включите режим “Клиент”." previewRole="client" />;
+  useEffect(() => {
+    if (IS_EXPLICIT_MOCK_MODE) {
+      setDeals(mockItems);
+      return;
+    }
+    const controller = new AbortController();
+    void readClientDeals(0, 5, controller.signal)
+      .then((result) => setDeals(result.deals))
+      .catch((loadError) => {
+        if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+        if (loadError instanceof ClientApiError && (loadError.status === 401 || loadError.status === 403)) {
+          setAccessDenied(true);
+        } else {
+          setError("Не удалось загрузить сделки для обращения.");
+        }
+      })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [mockItems]);
+
+  if (accessDenied) {
+    return <AuthGate message="Поддержка доступна после входа в клиентский аккаунт." previewRole="client" />;
   }
 
-  const createTicket = () => {
-    setTickets((current) => [
-      {
-        id: `sup_${Date.now()}`,
-        dealId: deals[0]?.id ?? "Без сделки",
-        topic: "Новое обращение",
-        status: "Открыто",
-        updatedAt: "28.05, 19:00",
-      },
-      ...current,
-    ]);
-  };
-
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      <section className="rounded-[24px] border border-[#E5EAF0] bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+    <div className="mx-auto max-w-5xl space-y-5">
+      <section className="rounded-[26px] border border-[#E1E8F0] bg-white p-5 shadow-[0_18px_55px_rgba(15,23,42,0.07)] sm:p-7">
+        <div className="flex items-start gap-4">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#EAF4FD] text-[#1976D2]">
+            <Headphones size={23} />
+          </span>
           <div>
-            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-sky-700">
-              <Headphones size={15} />
-              Помощь
-            </div>
-            <h1 className="mt-2 text-3xl font-black text-slate-950">Поддержка</h1>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              Обращения по сделкам и базовые ответы по обмену Rivant.
+            <h1 className="text-3xl font-black tracking-[-0.035em] text-[#0B1728]">Поддержка</h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
+              Новое обращение создаётся из Deal Room — так оно сразу связывается с нужной сделкой и её событиями.
             </p>
           </div>
-          <Button onClick={createTicket}>
-            <Plus size={16} />
-            Создать обращение
-          </Button>
         </div>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[1fr_0.85fr]">
-        <div className="overflow-hidden rounded-[24px] border border-[#E5EAF0] bg-white shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-          <div className="border-b border-[#E5EAF0] p-4">
-            <h2 className="text-xl font-black text-slate-950">Активные обращения</h2>
+      <section className="overflow-hidden rounded-[26px] border border-[#E1E8F0] bg-white shadow-[0_14px_42px_rgba(15,23,42,0.055)]">
+        <div className="border-b border-[#E8EDF3] px-5 py-4 sm:px-6">
+          <h2 className="font-black text-[#0B1728]">Выберите сделку</h2>
+        </div>
+        {loading ? (
+          <div className="p-6 text-sm font-bold text-slate-500">Загружаем сделки…</div>
+        ) : error ? (
+          <p className="p-6 text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : deals.length === 0 ? (
+          <div className="p-6 text-sm leading-6 text-slate-500">
+            Сделок пока нет. После создания обмена поддержка будет доступна из его Deal Room.
           </div>
-          <div className="divide-y divide-[#E5EAF0]">
-            {tickets.map((ticket) => (
+        ) : (
+          <div className="divide-y divide-[#E8EDF3]">
+            {deals.map((deal) => (
               <div
-                key={ticket.id}
-                className="grid gap-3 px-4 py-3 transition hover:bg-sky-50/45 md:grid-cols-[1fr_1fr_0.7fr_0.7fr] md:items-center"
+                key={deal.id}
+                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
               >
                 <div>
-                  <div className="font-black text-slate-950">{ticket.topic}</div>
-                  <div className="mt-1 text-xs font-bold text-slate-500">{ticket.id}</div>
+                  <div className="font-mono text-sm font-black text-[#0B1728]">{deal.publicId}</div>
+                  <div className="mt-1 text-xs text-slate-500">Сеть {deal.network}</div>
                 </div>
-                <div className="text-sm font-bold text-slate-600">Сделка: {ticket.dealId}</div>
-                <div className="text-sm font-black text-sky-700">{ticket.status}</div>
-                <div className="text-sm text-slate-500">{ticket.updatedAt}</div>
+                <Button variant="secondary" onClick={() => router.push(`/deal/${deal.id}`)}>
+                  Открыть Deal Room <ArrowRight size={16} />
+                </Button>
               </div>
             ))}
           </div>
-        </div>
-
-        <div className="rounded-[24px] border border-[#E5EAF0] bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-          <h2 className="text-xl font-black text-slate-950">Частые вопросы</h2>
-          <div className="mt-4 space-y-3">
-            {[
-              [
-                "Когда открывать спор?",
-                "Если USDT отправлены, но RUB не поступили в срок, либо следующий шаг задерживается.",
-              ],
-              ["Что указать в обращении?", "ID сделки, сумму, способ оплаты и краткое описание проблемы."],
-              [
-                "Как привязать обращение к сделке?",
-                "Создайте обращение из этого раздела или откройте поддержку со страницы сделки.",
-              ],
-            ].map(([question, answer]) => (
-              <div key={question} className="rounded-2xl border border-[#E5EAF0] bg-[#F7F9FC] p-4">
-                <div className="font-black text-slate-950">{question}</div>
-                <p className="mt-2 text-sm leading-6 text-slate-500">{answer}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+        )}
       </section>
     </div>
   );

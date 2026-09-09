@@ -28,6 +28,19 @@ Frontend may display backend-provided values in the MVP, but it must not become 
 
 The exchange rate is fixed when the request/deal is fixed. After fixation, the rate cannot be changed without a controlled, audited product decision.
 
+Before deal creation, the exchange form may show an indicative server-side
+preview calculated from a fresh Rapira quote and the active Pricing Engine tier.
+The preview accepts only the requested RUB payout and never accepts a rate or
+economy value from the browser. It does not reserve or fix a quote. The final
+rate and USDT amount are recalculated and fixed atomically when the deal is
+created, so the interface must label the preview accordingly.
+
+The exchange page shows the remaining lifetime of the preview and requests a
+fresh server quote when the five-minute window ends. If the provider refresh
+fails, the UI may retain the last verified preview with an explicit delayed
+status, but it must never fabricate a rate movement or silently add/subtract a
+fallback delta.
+
 ## Pricing Engine v1
 
 Pricing version `beta_v1` uses a fresh `rapira` rate and selects a tier by the

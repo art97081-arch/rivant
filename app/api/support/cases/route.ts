@@ -5,7 +5,7 @@ import { requireSupportActor, supportApiJson } from "@/lib/api/support-route";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const actor = requireSupportActor(request);
+  const actor = await requireSupportActor(request);
   if (!actor.ok) return supportApiJson({ error: actor.error }, { status: actor.status });
   const filters = parseSupportCaseFilters(request.url);
   if (!filters.ok) return supportApiJson({ error: filters.error }, { status: filters.status });

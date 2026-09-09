@@ -1,8 +1,9 @@
 # Rivant Database Schema Draft
 
 This document describes the migration chain through
-`supabase/migrations/005_pricing_engine_v1.sql`, including Deal Flow v2,
-canonical merchant payout, and Pricing Engine v1.
+`supabase/migrations/013_guest_deal_atomic_create.sql`, including Deal Flow
+v2, canonical merchant payout, Pricing Engine v1, Auth v1, Client phone identity,
+and atomic guest deal creation and recovery.
 
 The migrations are drafts for the beta backend data model. Do not apply them
 automatically to a live Supabase project. Production rollout still requires a
@@ -25,10 +26,12 @@ The schema supports the beta flow:
 10. Deal completes; merchant USDT confirmation is optional in beta.
 11. Events and audit logs record every critical action.
 
-Migration 005 defines the closed service-role Pricing Engine Beta v1 contract,
-but public API/UI v0 is not connected to it. Mock/API v0 behavior, RLS policies,
-real Supabase Auth identities, and the Rapira adapter remain future production
-work.
+Migration 005 defines the closed service-role Pricing Engine Beta v1 contract.
+Migrations 010-012 add closed Auth v1 identities and a server-only guest session
+adapter without changing Pricing Engine economics. Migration 013 makes guest
+creation and session binding one transaction and revokes the old post-create
+attachment RPC. Real database/provider validation and production rollout remain
+separate controlled work.
 
 ## Status Vocabulary
 
@@ -201,17 +204,17 @@ Indexes:
 
 Purpose: backend-controlled, network-specific USDT destinations used only for merchant release.
 
-| Column | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `id` | `uuid` | yes | Primary key |
-| `merchant_id` | `uuid` | yes | Assigned merchant profile owner |
-| `network` | `text` | yes | `TRC20`, `ERC20`, or `BEP20` |
-| `address` | `text` | yes | Full validated network address; identity is immutable |
-| `is_active` | `boolean` | yes | Must be true for release |
-| `verification_status` | `text` | yes | `pending`, `verified`, or `rejected` |
-| `verified_at` / `verified_by` | `timestamptz` / `uuid` | verified wallets | Verification evidence |
-| `source` | `text` | yes | Fixed to `merchant_profile` in v1 |
-| `metadata` | `jsonb` | yes | Internal extension data; never returned by Admin read-model |
+| Column                        | Type                   | Required         | Notes                                                       |
+| ----------------------------- | ---------------------- | ---------------- | ----------------------------------------------------------- |
+| `id`                          | `uuid`                 | yes              | Primary key                                                 |
+| `merchant_id`                 | `uuid`                 | yes              | Assigned merchant profile owner                             |
+| `network`                     | `text`                 | yes              | `TRC20`, `ERC20`, or `BEP20`                                |
+| `address`                     | `text`                 | yes              | Full validated network address; identity is immutable       |
+| `is_active`                   | `boolean`              | yes              | Must be true for release                                    |
+| `verification_status`         | `text`                 | yes              | `pending`, `verified`, or `rejected`                        |
+| `verified_at` / `verified_by` | `timestamptz` / `uuid` | verified wallets | Verification evidence                                       |
+| `source`                      | `text`                 | yes              | Fixed to `merchant_profile` in v1                           |
+| `metadata`                    | `jsonb`                | yes              | Internal extension data; never returned by Admin read-model |
 
 A partial unique index permits only one active verified wallet per merchant and network. Address identity cannot be edited; rotation creates a new row and deactivates the old one. RLS has no frontend policies. Only the service-role Admin adapter may read the bounded safe projection.
 
@@ -221,51 +224,51 @@ Purpose: source of truth for exchange requests and lifecycle state.
 
 Fields:
 
-| Column                        | Type            | Required | Notes                                                               |
-| ----------------------------- | --------------- | -------- | ------------------------------------------------------------------- |
-| `id`                          | `uuid`          | yes      | Primary key                                                         |
-| `client_id`                   | `uuid`          | yes      | FK to client `profiles(id)`                                         |
-| `merchant_id`                 | `uuid`          | no       | FK to assigned merchant `profiles(id)`                              |
-| `status`                      | `text`          | yes      | See status vocabulary                                               |
-| `usdt_amount`                 | `numeric(20,8)` | yes      | Backend-calculated/stored                                           |
-| `merchant_usdt_payout_amount` | `numeric(18,8)` | no       | Canonical server-defined merchant USDT payout; required for release |
-| `rub_amount`                  | `numeric(18,2)` | yes      | Backend-calculated/stored                                           |
-| `rate`                        | `numeric(18,8)` | yes      | Fixed backend-provided client rate                                  |
-| `rivant_percent`              | `numeric(7,4)`  | yes      | Internal economics                                                  |
-| `merchant_percent`            | `numeric(7,4)`  | yes      | Internal economics                                                  |
-| `rivant_income`               | `numeric(18,2)` | yes      | Internal economics                                                  |
-| `merchant_income`             | `numeric(18,2)` | yes      | Internal economics                                                  |
-| `payment_method_id`           | `uuid`          | no       | FK to selected merchant method                                      |
-| `network`                     | `text`          | yes      | Default `TRC20`; draft also allows `ERC20`, `BEP20`                 |
-| `tx_hash`                     | `text`          | no       | Blockchain transaction hash when known                              |
-| `created_at`                  | `timestamptz`   | yes      | Defaults to `now()`                                                 |
-| `updated_at`                  | `timestamptz`   | yes      | Maintained by trigger                                               |
-| `expires_at`                  | `timestamptz`   | no       | Deal expiry                                                         |
-| `completed_at`                | `timestamptz`   | no       | Required when status is `completed`                                 |
-| `usdt_received_at`            | `timestamptz`   | no       | Admin/system confirmation time                                      |
-| `merchant_assigned_at`        | `timestamptz`   | no       | Dispatch/admin assignment time                                      |
-| `merchant_accepted_at`        | `timestamptz`   | no       | Merchant acceptance time                                            |
-| `rub_sent_at`                 | `timestamptz`   | no       | Merchant RUB sent time                                              |
-| `client_confirmed_at`         | `timestamptz`   | no       | Client confirmation time                                            |
-| `cancelled_at`                | `timestamptz`   | no       | Required when status is `cancelled`                                 |
-| `dispute_opened_at`           | `timestamptz`   | no       | Required when status is `dispute_opened`                            |
-| `client_reported_usdt_at`     | `timestamptz`   | no       | Client report time; not proof Rivant received funds                 |
-| `payout_started_at`           | `timestamptz`   | no       | Merchant payout start time                                          |
-| `payout_due_at`               | `timestamptz`   | no       | Backend sets acceptance time + 30 minutes                           |
-| `fiat_marked_sent_at`         | `timestamptz`   | no       | Set only after payout plan is fully sent                            |
-| `client_confirmed_rub_at`     | `timestamptz`   | no       | Client v2 RUB confirmation time                                     |
-| `usdt_release_ready_at`       | `timestamptz`   | no       | Time deal entered `usdt_release_pending`                            |
-| `usdt_released_at`            | `timestamptz`   | no       | Admin-recorded USDT release time                                    |
-| `usdt_release_tx_hash`        | `text`          | no       | Admin-provided release transaction identifier                       |
-| `usdt_release_network`        | `text`          | no       | Network used for release; backend validates allowlist               |
-| `usdt_release_amount`         | `numeric(18,8)` | no       | Positive released amount                                            |
-| `usdt_release_wallet_id`      | `uuid`          | no       | Backend-selected canonical wallet captured at release               |
-| `usdt_release_wallet_address` | `text`          | no       | Full immutable address snapshot; Admin-only read-model               |
-| `usdt_release_wallet_source`  | `text`          | no       | Canonical wallet source captured at release                          |
-| `usdt_release_wallet_verified_at` | `timestamptz` | no    | Verification time captured with release                              |
-| `merchant_confirmed_usdt_at`  | `timestamptz`   | no       | Optional merchant confirmation                                      |
-| `support_opened_at`           | `timestamptz`   | no       | First/latest support entry timestamp per backend policy             |
-| `metadata`                    | `jsonb`         | yes      | Extension field                                                     |
+| Column                            | Type            | Required | Notes                                                               |
+| --------------------------------- | --------------- | -------- | ------------------------------------------------------------------- |
+| `id`                              | `uuid`          | yes      | Primary key                                                         |
+| `client_id`                       | `uuid`          | yes      | FK to client `profiles(id)`                                         |
+| `merchant_id`                     | `uuid`          | no       | FK to assigned merchant `profiles(id)`                              |
+| `status`                          | `text`          | yes      | See status vocabulary                                               |
+| `usdt_amount`                     | `numeric(20,8)` | yes      | Backend-calculated/stored                                           |
+| `merchant_usdt_payout_amount`     | `numeric(18,8)` | no       | Canonical server-defined merchant USDT payout; required for release |
+| `rub_amount`                      | `numeric(18,2)` | yes      | Backend-calculated/stored                                           |
+| `rate`                            | `numeric(18,8)` | yes      | Fixed backend-provided client rate                                  |
+| `rivant_percent`                  | `numeric(7,4)`  | yes      | Internal economics                                                  |
+| `merchant_percent`                | `numeric(7,4)`  | yes      | Internal economics                                                  |
+| `rivant_income`                   | `numeric(18,2)` | yes      | Internal economics                                                  |
+| `merchant_income`                 | `numeric(18,2)` | yes      | Internal economics                                                  |
+| `payment_method_id`               | `uuid`          | no       | FK to selected merchant method                                      |
+| `network`                         | `text`          | yes      | Default `TRC20`; draft also allows `ERC20`, `BEP20`                 |
+| `tx_hash`                         | `text`          | no       | Blockchain transaction hash when known                              |
+| `created_at`                      | `timestamptz`   | yes      | Defaults to `now()`                                                 |
+| `updated_at`                      | `timestamptz`   | yes      | Maintained by trigger                                               |
+| `expires_at`                      | `timestamptz`   | no       | Deal expiry                                                         |
+| `completed_at`                    | `timestamptz`   | no       | Required when status is `completed`                                 |
+| `usdt_received_at`                | `timestamptz`   | no       | Admin/system confirmation time                                      |
+| `merchant_assigned_at`            | `timestamptz`   | no       | Dispatch/admin assignment time                                      |
+| `merchant_accepted_at`            | `timestamptz`   | no       | Merchant acceptance time                                            |
+| `rub_sent_at`                     | `timestamptz`   | no       | Merchant RUB sent time                                              |
+| `client_confirmed_at`             | `timestamptz`   | no       | Client confirmation time                                            |
+| `cancelled_at`                    | `timestamptz`   | no       | Required when status is `cancelled`                                 |
+| `dispute_opened_at`               | `timestamptz`   | no       | Required when status is `dispute_opened`                            |
+| `client_reported_usdt_at`         | `timestamptz`   | no       | Client report time; not proof Rivant received funds                 |
+| `payout_started_at`               | `timestamptz`   | no       | Merchant payout start time                                          |
+| `payout_due_at`                   | `timestamptz`   | no       | Backend sets acceptance time + 30 minutes                           |
+| `fiat_marked_sent_at`             | `timestamptz`   | no       | Set only after payout plan is fully sent                            |
+| `client_confirmed_rub_at`         | `timestamptz`   | no       | Client v2 RUB confirmation time                                     |
+| `usdt_release_ready_at`           | `timestamptz`   | no       | Time deal entered `usdt_release_pending`                            |
+| `usdt_released_at`                | `timestamptz`   | no       | Admin-recorded USDT release time                                    |
+| `usdt_release_tx_hash`            | `text`          | no       | Admin-provided release transaction identifier                       |
+| `usdt_release_network`            | `text`          | no       | Network used for release; backend validates allowlist               |
+| `usdt_release_amount`             | `numeric(18,8)` | no       | Positive released amount                                            |
+| `usdt_release_wallet_id`          | `uuid`          | no       | Backend-selected canonical wallet captured at release               |
+| `usdt_release_wallet_address`     | `text`          | no       | Full immutable address snapshot; Admin-only read-model              |
+| `usdt_release_wallet_source`      | `text`          | no       | Canonical wallet source captured at release                         |
+| `usdt_release_wallet_verified_at` | `timestamptz`   | no       | Verification time captured with release                             |
+| `merchant_confirmed_usdt_at`      | `timestamptz`   | no       | Optional merchant confirmation                                      |
+| `support_opened_at`               | `timestamptz`   | no       | First/latest support entry timestamp per backend policy             |
+| `metadata`                        | `jsonb`         | yes      | Extension field                                                     |
 
 Relationships:
 
@@ -591,6 +594,19 @@ Indexes:
 - `aml_checks_status_idx`
 - `aml_checks_created_at_idx`
 
+### guest_deal_sessions
+
+Purpose: server-only recovery record for one active guest deal on the same browser.
+
+- Stores only a SHA-256 hash of the opaque browser token.
+- Links a Supabase anonymous user/profile to at most one current deal.
+- Stores the Telegram contact as AES-256-GCM ciphertext plus a masked display value.
+- Expires after 30 days and is never readable directly by browser roles.
+- Contact reveal requires an active Admin/Support Auth v1 AAL2 session and writes `guest_contact_viewed` to `audit_logs`.
+- Migration 013 serializes creation for each guest session and binds the deal in the same transaction. Resolution can recover one historical unbound non-terminal deal; ambiguous recovery fails closed.
+
+Guest profiles intentionally have no `client_auth_states` row, so they cannot enter AML, account, or order-history APIs. Their deal creation calls the same Pricing Engine RPC and differs only by server-controlled metadata (`entrypoint=guest_api_v1`, `access_mode=guest`).
+
 ## RLS draft
 
 RLS is enabled on the three v2 tables, with no policies in migration 002. Until policies exist, direct application access should fail closed.
@@ -602,7 +618,7 @@ RLS is enabled on the three v2 tables, with no policies in migration 002. Until 
 
 ## Migration and backend rollout
 
-1. Apply 001 through 005 in a local/test database and validate existing legacy rows and Pricing Engine tests.
+1. Reconstruct a fresh isolated database from the complete 001–013 chain in numeric order. Validate the legacy, Pricing Engine, Auth, and guest invariants before enabling features; file-chain completeness alone does not prove successful execution.
 2. Back up and inventory production status/event/action values before any shared rollout.
 3. Deploy v2 transactional API/RPC and RLS policies before exposing the new schema to application traffic.
 4. Backfill legacy rows only after inspecting their timestamps/events and creating support cases where needed.

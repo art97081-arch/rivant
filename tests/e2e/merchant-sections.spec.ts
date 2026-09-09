@@ -55,7 +55,7 @@ async function loginMerchant(page: Page) {
   await page.goto("/beta-access");
   await page.getByLabel("Код доступа").fill("rivant-merchant-e2e");
   await page.getByRole("button", { name: "Войти в закрытую beta" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/merchant$/);
 }
 
 async function fulfill(route: Route, body: unknown) {

@@ -46,6 +46,7 @@ import {
   controlCenterErrorMessage,
   listAdminControlMerchants,
   readAdminControlDeal,
+  revealAdminGuestContact,
   releaseAdminControlUsdt,
   resolveAdminControlSupport,
   type AdminDealDetail,
@@ -166,6 +167,9 @@ export function AdminDealRoom({ dealId }: { dealId: string }) {
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [walletCopied, setWalletCopied] = useState(false);
+  const [guestContact, setGuestContact] = useState<string | null>(null);
+  const [guestContactPending, setGuestContactPending] = useState(false);
+  const [guestContactError, setGuestContactError] = useState("");
   const requestRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
@@ -241,6 +245,20 @@ export function AdminDealRoom({ dealId }: { dealId: string }) {
       window.setTimeout(() => setWalletCopied(false), 1600);
     } catch {
       setWalletCopied(false);
+    }
+  };
+
+  const revealGuestContact = async () => {
+    if (guestContactPending || guestContact) return;
+    setGuestContactPending(true);
+    setGuestContactError("");
+    try {
+      const contact = await revealAdminGuestContact(dealId);
+      setGuestContact(contact.telegramHandle);
+    } catch (caughtError) {
+      setGuestContactError(controlCenterErrorMessage(caughtError, "Контакт гостя недоступен."));
+    } finally {
+      setGuestContactPending(false);
     }
   };
 
@@ -443,6 +461,47 @@ export function AdminDealRoom({ dealId }: { dealId: string }) {
               </div>
             </div>
 
+            {deal.accessMode === "guest" ? (
+              <div className="mt-4 rounded-2xl border border-blue-200 bg-blue-50 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-blue-500">
+                      Гостевая сделка
+                    </span>
+                    <p className="mt-1 text-[10px] font-bold leading-4 text-blue-900">
+                      Просмотр контакта записывается в audit log.
+                    </p>
+                  </div>
+                  <LockKeyhole size={16} className="text-blue-700" />
+                </div>
+                {guestContact ? (
+                  <a
+                    href={`https://t.me/${guestContact.slice(1)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-white px-3 text-xs font-black text-blue-700 shadow-sm"
+                  >
+                    {guestContact} <ExternalLink size={12} className="ml-1.5" />
+                  </a>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="mt-3 w-full rounded-xl"
+                    disabled={guestContactPending}
+                    onClick={() => void revealGuestContact()}
+                  >
+                    {guestContactPending ? "Открываем…" : "Показать Telegram"}
+                  </Button>
+                )}
+                {guestContactError ? (
+                  <p role="alert" className="mt-2 text-[10px] font-bold text-red-700">
+                    {guestContactError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">
@@ -451,9 +510,7 @@ export function AdminDealRoom({ dealId }: { dealId: string }) {
                 <span
                   className={cn(
                     "rounded-full px-2 py-1 text-[9px] font-black",
-                    detail.merchantReleaseWallet
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-amber-50 text-amber-700",
+                    detail.merchantReleaseWallet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700",
                   )}
                 >
                   {detail.merchantReleaseWallet ? "Подтверждён" : "Недоступен"}
@@ -759,7 +816,11 @@ export function AdminDealRoom({ dealId }: { dealId: string }) {
       >
         <div className="mb-4 rounded-2xl bg-[#F6F8FB] p-4">
           <InfoRow label="Исполнитель" value={detail.merchant?.displayAlias || detail.merchant?.publicCode || "—"} />
-          <InfoRow label="Каноническая выплата" value={formatUsdt(detail.release.canonicalMerchantPayoutAmount)} emphasis />
+          <InfoRow
+            label="Каноническая выплата"
+            value={formatUsdt(detail.release.canonicalMerchantPayoutAmount)}
+            emphasis
+          />
           <InfoRow label="Сеть" value={detail.merchantReleaseWallet?.network || deal.network} />
           <InfoRow label="Подтверждение клиента" value={formatControlDate(deal.clientConfirmedRubAt)} />
           <InfoRow
@@ -847,7 +908,8 @@ export function AdminDealRoom({ dealId }: { dealId: string }) {
         {detail.merchantReleaseWallet ? (
           <div className="grid gap-4">
             <p className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-black leading-6 text-slate-950">
-              Вы подтверждаете, что вручную отправили {formatUsdt(detail.release.canonicalMerchantPayoutAmount)} на адрес
+              Вы подтверждаете, что вручную отправили {formatUsdt(detail.release.canonicalMerchantPayoutAmount)} на
+              адрес
               <code className="mt-2 block break-all font-mono text-[12px] text-red-800">
                 {detail.merchantReleaseWallet.address}
               </code>

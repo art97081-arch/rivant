@@ -407,9 +407,7 @@ textarea {
 }
 
 .control-shell .merchant-main {
-  background:
-    radial-gradient(circle at 92% 0%, rgba(28, 99, 231, 0.045), transparent 24rem),
-    #f4f7fb;
+  background: radial-gradient(circle at 92% 0%, rgba(28, 99, 231, 0.045), transparent 24rem), #f4f7fb;
 }
 
 .control-enter {
@@ -2692,6 +2690,30 @@ textarea {
 
   .client-home-hero {
     min-height: calc(100svh - 64px - 94px);
+  }
+
+  .mobile-create-actions {
+    position: relative;
+    z-index: 42;
+    margin-inline: -4px;
+    border: 1px solid rgba(255, 255, 255, 0.84);
+    border-radius: 20px;
+    background: rgba(248, 251, 255, 0.94);
+    padding: 4px 4px 6px;
+    box-shadow: 0 14px 34px rgba(15, 42, 75, 0.12);
+    backdrop-filter: blur(18px) saturate(1.2);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  }
+
+  .mobile-create-actions.is-docked {
+    position: fixed;
+    right: 12px;
+    bottom: calc(94px + env(safe-area-inset-bottom));
+    left: 12px;
+    z-index: 79;
+    width: auto;
+    max-width: 520px;
+    margin-inline: auto;
   }
 
   .rivant-client-bg main > .preview-demo-panel + * {

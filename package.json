@@ -8,11 +8,13 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:api": "node --experimental-strip-types --test tests/client-api-smoke.mts tests/merchant-api-smoke.mts tests/admin-api-smoke.mts",
+    "test:api": "node --experimental-strip-types --test tests/client-api-smoke.mts tests/merchant-api-smoke.mts tests/admin-api-smoke.mts tests/auth-v1-smoke.mts tests/guest-deals-smoke.mts",
+    "test:auth": "node --experimental-strip-types --test tests/auth-v1-smoke.mts",
     "test:merchant-api": "node --experimental-strip-types --test tests/merchant-api-smoke.mts",
     "test:admin-api": "node --experimental-strip-types --test tests/admin-api-smoke.mts",
     "test:e2e": "playwright test",
     "test:e2e:staging": "playwright test --config=playwright.staging.config.ts",
+    "test:e2e:auth-staging": "playwright test --config=playwright.auth-staging.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -20,7 +22,7 @@
     "@supabase/supabase-js": "^2.110.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
-    "next": "^16.2.11",
+    "next": "16.3.3",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "server-only": "^0.0.1",
@@ -33,15 +35,19 @@
     "@types/react-dom": "^19.0.2",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
-    "eslint-config-next": "^16.2.11",
+    "eslint-config-next": "16.3.3",
     "eslint-config-prettier": "^10.1.8",
-    "postcss": "^8.5.18",
+    "postcss": "8.5.25",
     "prettier": "^3.8.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2"
   },
   "overrides": {
-    "postcss": "^8.5.18",
-    "sharp": "^0.35.3"
+    "postcss": "$postcss",
+    "sharp": "0.35.4",
+    "postcss-selector-parser@^6.1.0": "6.1.3",
+    "baseline-browser-mapping@^2.0.0": "2.11.0",
+    "browserslist@^4.0.0": "4.28.7",
+    "js-yaml@^4.0.0": "4.3.2"
   }
 }

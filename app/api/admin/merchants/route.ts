@@ -4,7 +4,7 @@ import { adminApiJson, requireAdminActor } from "@/lib/api/admin-route";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const actor = requireAdminActor(request);
+  const actor = await requireAdminActor(request);
   if (!actor.ok) return adminApiJson({ error: actor.error }, { status: actor.status });
   try {
     const result = await listAssignableMerchants(createAdminSupabaseClient());

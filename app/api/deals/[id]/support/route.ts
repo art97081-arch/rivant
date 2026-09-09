@@ -1,4 +1,4 @@
-import { clientApiJson, requireClientActor, requireSameOrigin } from "@/lib/api/client-route";
+import { clientApiJson, requireClientDealActor, requireSameOrigin } from "@/lib/api/client-route";
 import {
   createDealsSupabaseClient,
   getRequestIdFromRequest,
@@ -16,7 +16,7 @@ type SupportRouteContext = {
 
 export async function POST(request: Request, context: SupportRouteContext) {
   const { id } = await context.params;
-  const actor = requireClientActor(request);
+  const actor = await requireClientDealActor(request, id);
   const sameOrigin = requireSameOrigin(request);
   const requestId = getRequestIdFromRequest(request);
 

@@ -75,7 +75,7 @@ async function loginMerchant(page: Page) {
   await page.goto("/beta-access");
   await page.getByLabel("Код доступа").fill("rivant-merchant-e2e");
   await page.getByRole("button", { name: "Войти в закрытую beta" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/merchant$/);
   await page.goto("/merchant");
   await expect(page).toHaveURL(/\/merchant$/);
 }
@@ -104,7 +104,14 @@ test("merchant accepts a deal and completes the canonical 2-part payout flow", a
 
     idempotencyKeys.push(request.headers()["idempotency-key"] ?? "");
     if (path.endsWith("/accept")) {
-      deal = { ...deal, status: "executor_accepted", merchantAcceptedAt: now, payoutDueAt: new Date(Date.now() + 30 * 60_000).toISOString(), remainingSeconds: 1800, paymentDetails };
+      deal = {
+        ...deal,
+        status: "executor_accepted",
+        merchantAcceptedAt: now,
+        payoutDueAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+        remainingSeconds: 1800,
+        paymentDetails,
+      };
     } else if (path.endsWith("/payout-plan")) {
       const planBody = request.postDataJSON() as PlanBody;
       planBodies.push(planBody);
@@ -121,7 +128,20 @@ test("merchant accepts a deal and completes the canonical 2-part payout flow", a
         createdAt: now,
         updatedAt: now,
       }));
-      deal = { ...deal, payoutPlan: { id: "50000000-0000-4000-8000-000000000001", partsCount: parts.length, totalRubAmount: deal.rubAmount, status: "draft", createdAt: now, updatedAt: now, lockedAt: null, completedAt: null, parts } };
+      deal = {
+        ...deal,
+        payoutPlan: {
+          id: "50000000-0000-4000-8000-000000000001",
+          partsCount: parts.length,
+          totalRubAmount: deal.rubAmount,
+          status: "draft",
+          createdAt: now,
+          updatedAt: now,
+          lockedAt: null,
+          completedAt: null,
+          parts,
+        },
+      };
       return fulfillDeal(route, deal, 201);
     } else if (path.endsWith("/payout-plan/lock")) {
       deal = { ...deal, payoutPlan: deal.payoutPlan ? { ...deal.payoutPlan, status: "locked", lockedAt: now } : null };
@@ -130,9 +150,17 @@ test("merchant accepts a deal and completes the canonical 2-part payout flow", a
     } else if (path.includes("/payout-parts/") && path.endsWith("/mark-sent")) {
       const partId = path.split("/").at(-2);
       const proof = (request.postDataJSON() as { proofReference: string }).proofReference;
-      const parts = deal.payoutPlan?.parts.map((part) => part.id === partId ? { ...part, proofReference: proof, proofStatus: "reference_provided", sentAt: now } : part) ?? [];
+      const parts =
+        deal.payoutPlan?.parts.map((part) =>
+          part.id === partId
+            ? { ...part, proofReference: proof, proofStatus: "reference_provided", sentAt: now }
+            : part,
+        ) ?? [];
       const fullySent = parts.every((part) => Boolean(part.sentAt));
-      deal = { ...deal, payoutPlan: deal.payoutPlan ? { ...deal.payoutPlan, parts, status: fullySent ? "fully_sent" : "locked" } : null };
+      deal = {
+        ...deal,
+        payoutPlan: deal.payoutPlan ? { ...deal.payoutPlan, parts, status: fullySent ? "fully_sent" : "locked" } : null,
+      };
     } else if (path.endsWith("/mark-fiat-sent")) {
       deal = { ...deal, status: "rub_sent", rubSentAt: now, fiatMarkedSentAt: now, remainingSeconds: 0 };
     }
@@ -165,7 +193,13 @@ test("merchant accepts a deal and completes the canonical 2-part payout flow", a
   await expect(page.locator("strong:visible").filter({ hasText: "Ожидаем подтверждение клиента" })).toBeVisible();
   await expect(visibleButton(page, "Ожидаем подтверждение клиента")).toHaveCount(0);
 
-  deal = { ...deal, status: "completed", completedAt: now, merchantUsdtPayoutAmount: "982.12345678", release: { txHash: "tx-rivant-release-001", network: "TRC20", amount: "982.12345678", releasedAt: now } };
+  deal = {
+    ...deal,
+    status: "completed",
+    completedAt: now,
+    merchantUsdtPayoutAmount: "982.12345678",
+    release: { txHash: "tx-rivant-release-001", network: "TRC20", amount: "982.12345678", releasedAt: now },
+  };
   await visibleButton(page, "Обновить").click();
   await expect(page.locator("strong:visible").filter({ hasText: "tx-rivant-release-001" })).toBeVisible();
   await expect(page.locator("strong:visible").filter({ hasText: "982,12345678 USDT" }).first()).toBeVisible();
@@ -174,21 +208,106 @@ test("merchant accepts a deal and completes the canonical 2-part payout flow", a
 });
 
 test("merchant dashboard and deal room match the reference across required visual states", async ({ page }) => {
-  const accepted = makeDeal({ status: "rub_payout_in_progress", merchantAcceptedAt: now, payoutStartedAt: now, payoutDueAt: new Date(Date.now() + 11 * 60_000).toISOString(), remainingSeconds: 660, paymentDetails, payoutPlan: { id: "50000000-0000-4000-8000-000000000002", partsCount: 2, totalRubAmount: "90000.00", status: "locked", createdAt: now, updatedAt: now, lockedAt: now, completedAt: null, parts: [1, 2].map((sequenceNo) => ({ id: `40000000-0000-4000-8000-00000000001${sequenceNo}`, sequenceNo, amountRub: "45000.00", methodType: "sbp", bankName: "Т-Банк", proofUrl: null, proofReference: null, proofStatus: "not_provided", sentAt: null, createdAt: now, updatedAt: now })) } });
-  const attention = makeDeal({ id: "30000000-0000-4000-8000-000000000002", status: "support_review", rubAmount: "54000.00", merchantAcceptedAt: now, paymentDetails });
+  const accepted = makeDeal({
+    status: "rub_payout_in_progress",
+    merchantAcceptedAt: now,
+    payoutStartedAt: now,
+    payoutDueAt: new Date(Date.now() + 11 * 60_000).toISOString(),
+    remainingSeconds: 660,
+    paymentDetails,
+    payoutPlan: {
+      id: "50000000-0000-4000-8000-000000000002",
+      partsCount: 2,
+      totalRubAmount: "90000.00",
+      status: "locked",
+      createdAt: now,
+      updatedAt: now,
+      lockedAt: now,
+      completedAt: null,
+      parts: [1, 2].map((sequenceNo) => ({
+        id: `40000000-0000-4000-8000-00000000001${sequenceNo}`,
+        sequenceNo,
+        amountRub: "45000.00",
+        methodType: "sbp",
+        bankName: "Т-Банк",
+        proofUrl: null,
+        proofReference: null,
+        proofStatus: "not_provided",
+        sentAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    },
+  });
+  const attention = makeDeal({
+    id: "30000000-0000-4000-8000-000000000002",
+    status: "support_review",
+    rubAmount: "54000.00",
+    merchantAcceptedAt: now,
+    paymentDetails,
+  });
   const assigned = makeDeal({ id: "30000000-0000-4000-8000-000000000003", rubAmount: "25000.00" });
-  const planning = makeDeal({ id: "30000000-0000-4000-8000-000000000004", status: "executor_accepted", rubAmount: "75000.00", merchantUsdtPayoutAmount: "726.88000000", merchantAcceptedAt: now, payoutDueAt: new Date(Date.now() + 28 * 60_000).toISOString(), remainingSeconds: 1680, paymentDetails });
-  const completed = makeDeal({ id: "30000000-0000-4000-8000-000000000005", status: "completed", rubAmount: "65000.00", merchantUsdtPayoutAmount: "629.57000000", merchantAcceptedAt: now, payoutStartedAt: now, payoutDueAt: new Date(Date.now() - 10 * 60_000).toISOString(), remainingSeconds: 0, paymentDetails, completedAt: now, release: { txHash: "tx-rivant-reference-2026", network: "TRC20", amount: "629.57000000", releasedAt: now }, payoutPlan: { id: "50000000-0000-4000-8000-000000000005", partsCount: 1, totalRubAmount: "65000.00", status: "fully_sent", createdAt: now, updatedAt: now, lockedAt: now, completedAt: now, parts: [{ id: "40000000-0000-4000-8000-000000000051", sequenceNo: 1, amountRub: "65000.00", methodType: "sbp", bankName: "Т-Банк", proofUrl: null, proofReference: "ref-completed-001", proofStatus: "reference_provided", sentAt: now, createdAt: now, updatedAt: now }] } });
+  const planning = makeDeal({
+    id: "30000000-0000-4000-8000-000000000004",
+    status: "executor_accepted",
+    rubAmount: "75000.00",
+    merchantUsdtPayoutAmount: "726.88000000",
+    merchantAcceptedAt: now,
+    payoutDueAt: new Date(Date.now() + 28 * 60_000).toISOString(),
+    remainingSeconds: 1680,
+    paymentDetails,
+  });
+  const completed = makeDeal({
+    id: "30000000-0000-4000-8000-000000000005",
+    status: "completed",
+    rubAmount: "65000.00",
+    merchantUsdtPayoutAmount: "629.57000000",
+    merchantAcceptedAt: now,
+    payoutStartedAt: now,
+    payoutDueAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+    remainingSeconds: 0,
+    paymentDetails,
+    completedAt: now,
+    release: { txHash: "tx-rivant-reference-2026", network: "TRC20", amount: "629.57000000", releasedAt: now },
+    payoutPlan: {
+      id: "50000000-0000-4000-8000-000000000005",
+      partsCount: 1,
+      totalRubAmount: "65000.00",
+      status: "fully_sent",
+      createdAt: now,
+      updatedAt: now,
+      lockedAt: now,
+      completedAt: now,
+      parts: [
+        {
+          id: "40000000-0000-4000-8000-000000000051",
+          sequenceNo: 1,
+          amountRub: "65000.00",
+          methodType: "sbp",
+          bankName: "Т-Банк",
+          proofUrl: null,
+          proofReference: "ref-completed-001",
+          proofStatus: "reference_provided",
+          sentAt: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    },
+  });
   const deals = [assigned, accepted, attention, planning, completed];
   await page.route("**/api/merchant/deals**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/merchant/deals") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ deals }) });
+    if (path === "/api/merchant/deals")
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ deals }) });
     const id = path.split("/").at(-1);
     return fulfillDeal(route, deals.find((item) => item.id === id) ?? accepted);
   });
   await loginMerchant(page);
-  const assertViewport = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const shot = async (name: string) => page.screenshot({ path: `output/playwright/${name}.png`, animations: "disabled" });
+  const assertViewport = async () =>
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const shot = async (name: string) =>
+    page.screenshot({ path: `output/playwright/${name}.png`, animations: "disabled" });
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/merchant");
@@ -236,7 +355,13 @@ test("merchant dashboard and deal room match the reference across required visua
 });
 
 test("merchant session and ownership errors fail closed", async ({ page }) => {
-  await page.route("**/api/merchant/deals**", (route) => route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: "forbidden", message: "Deal is assigned to another merchant." } }) }));
+  await page.route("**/api/merchant/deals**", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "forbidden", message: "Deal is assigned to another merchant." } }),
+    }),
+  );
   await loginMerchant(page);
   await page.goto(`/merchant/deals/${dealId}`);
   await expect(page.getByRole("heading", { name: "Нет доступа" })).toBeVisible();
