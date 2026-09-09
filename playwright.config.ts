@@ -10,7 +10,6 @@ export default defineConfig({
   reporter: "line",
   use: {
     baseURL: `http://localhost:${port}`,
-    channel: "chrome",
     viewport: { width: 1440, height: 900 },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

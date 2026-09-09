@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test:api": "node --experimental-strip-types --test tests/client-api-smoke.mts tests/merchant-api-smoke.mts tests/admin-api-smoke.mts tests/auth-v1-smoke.mts tests/guest-deals-smoke.mts",
     "test:auth": "node --experimental-strip-types --test tests/auth-v1-smoke.mts",
     "test:merchant-api": "node --experimental-strip-types --test tests/merchant-api-smoke.mts",

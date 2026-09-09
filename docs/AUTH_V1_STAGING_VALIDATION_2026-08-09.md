@@ -106,7 +106,7 @@ Validated in a real browser with real Supabase Auth/TOTP:
 
 The runner performs a staging-vs-production safety gate before starting, suppresses Playwright credential snapshots, creates unique temporary accounts, and removes their sessions, invites, profiles, Supabase users, and factors in a reviewed transaction. Post-run verification: temporary test profiles `0`; active bootstrap Admins `1`.
 
-Visual review passed for the real Team Access screen: [team-access-real-1440x900.png](/Users/step/Documents/Rivant/output/playwright/auth-staging/team-access-real-1440x900.png).
+Visual review passed for the real Team Access screen (local review artifact; not included in Git): [team-access-real-1440x900.png](../output/playwright/auth-staging/team-access-real-1440x900.png).
 
 ## Database security verification
 

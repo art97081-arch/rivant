@@ -123,7 +123,7 @@ History inspection traced legacy `x-rivant-client-id` and `x-rivant-merchant-id`
 
 ## Informational maintenance items
 
-1. Next.js reports workspace-root inference because a parent `/Users/step/package-lock.json` exists. Do not delete that unrelated file; set an explicit project root in a later focused change if desired.
+1. Next.js reports workspace-root inference because an unrelated `package-lock.json` existed in an ancestor directory of the audited workspace. Do not delete that unrelated file; set an explicit project root in a later focused change if desired.
 2. Next.js reports the legacy `middleware` convention as deprecated. A future `proxy` migration should be behavior-tested separately because it protects beta access.
 3. Node reports module-type warnings while executing TypeScript smoke tests. Adding `"type": "module"` can affect package semantics and should be handled in a separate maintenance change.
 
